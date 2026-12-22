@@ -1,7 +1,7 @@
 {
   "name": "ariq",
   "version": "0.2.0-alpha.1",
-  "description": "ARIQ (Adaptive Research, Inquiry & Questioning) \u2014 manually invoked, read-only research companion (MCP server and skill) for Claude Code, Codex, and Antigravity.",
+  "description": "ARIQ (Adaptive Research, Inquiry & Questioning) — manually invoked, read-only research companion (MCP server and skill) for Claude Code, Codex, and Antigravity.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -86,7 +86,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "typescript": "^5.8.3",
     "vitest": "^4.1.12"
   }
