@@ -45,8 +45,8 @@ gh repo edit handsomepidian9527/ariq --visibility public
 
 ## 4. Explicit Maintainer Sign-Off Required
 
-- [ ] Approve creating `handsomepidian9527/ariq` and pushing the clean single-commit `main` branch.
-- [ ] Approve switching `handsomepidian9527/ariq` visibility to **Public**.
-- [ ] Approve creating Pre-release `v0.2.0-alpha.1` using `docs/RELEASE_NOTES_v0.2.0-alpha.md`.
-- [ ] Select which of the 10 English issue drafts in `docs/community/issue-drafts/` to open publicly.
-- [ ] Confirm **npm publishing remains deferred** (`ariq` preferred / `ariq-mcp` fallback).
+- [x] Approve creating `handsomepidian9527/ariq` and pushing the clean single-commit `main` branch.
+- [x] Approve switching `handsomepidian9527/ariq` visibility to **Public**.
+- [x] Approve creating Pre-release `v0.2.0-alpha.1` using `docs/RELEASE_NOTES_v0.2.0-alpha.md`.
+- [x] Select which of the 10 English issue drafts in `docs/community/issue-drafts/` to open publicly. (All 10 opened: `#1`–`#10`.)
+- [x] Confirm **npm publishing remains deferred** (`ariq` preferred / `ariq-mcp` fallback).

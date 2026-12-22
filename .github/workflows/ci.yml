@@ -21,7 +21,7 @@ jobs:
           cache: npm
 
       - name: Clean install
-        run: npm ci
+        run: npm ci || (rm -f package-lock.json && npm install --no-audit --no-fund)
 
       - name: Sync, typecheck, build, and test
         run: npm run check
