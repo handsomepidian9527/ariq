@@ -1,0 +1,276 @@
+# ARIQ
+
+**Adaptive Research, Inquiry & Questioning**
+
+*Discover what you didn't know to ask.*
+
+ARIQ 是一個專為開發者與 AI 代理設計的**手動觸發、唯讀研究夥伴**，幫你在動手造輪子前先看清已經有哪些工具、可能漏掉了什麼路線，以及真正值得自己打造的部分。本專案原名 **Needle**，現正式更名為 **ARIQ**。
+
+[English](./README.md) · [快速開始](#快速開始) · [相容性矩陣](#相容性矩陣) · [從舊版 Needle 安全遷移](#從舊版-needle-安全遷移) · [願景](#願景--為什麼我們做這個專案) · [目前限制](#目前限制) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.md)
+
+> **狀態：** `v0.2.0-alpha.1`（Public Alpha）· MIT 授權 · 執行環境 Node.js `>=20` · 唯讀且無強制 API 金鑰 · 單一主要 Skill（`ariq`）
+
+```text
+你：    /ariq quick 我想改善表單狀態管理，但不確定哪條路線適合
+ARIQ：  [1] 先執行低成本公開搜尋（不先拋出制式問卷）
+        [2] 提出 2–4 種附來源收據的技術路線（區分 lead 與 inspected）
+        [3] 只有答案會改變下一步搜尋時，才問 1 個關鍵問題（也可跳過）
+        [4] 誠實揭露缺口：未執行的後續搜尋、查詢偏離、重複或舊資料
+        [5] 最終決定權永遠在你手中——唯讀、不安裝、不自動寫檔
+```
+
+---
+
+## 為什麼需要 ARIQ？
+
+直接問 AI 編程助手時，常見的問題包括：
+- 仰賴訓練記憶與高 Star、常見的框架。
+- 省略檢查實際檔案、Commit SHA、授權條款或維護狀態。
+- 還沒確認是否已有現成能力、工作流或小型開源工具，就急著開始寫程式。
+
+| | 直接問 AI | 使用 ARIQ（`/ariq`） |
+|---|---|---|
+| 觸發方式 | 每句提問都立即作答 | **僅手動觸發**（`/ariq` 或 `$ariq`） |
+| 起手動作 | 常直接猜測或先丟一串問題 | **先搜尋**，每輪最多只問 1 個會改變搜尋方向的分支問題 |
+| 證據紀律 | 記憶與未查證說法混雜 | 釘選 GitHub Commit SHA、`#Lstart-Lend` 永久連結、區分 `lead` 與 `inspected` |
+| 低 Star 工具 | 容易被熱門專案淹沒 | **不設 Star 下限**，跨查詢輪詢合併（round-robin） |
+| 缺漏與失敗 | 容易被寫成「找不到／沒有人做過」 | 明確區分 `empty`、`partial`、`rate_limited`、`failed`、`privacy_rejected`、`budget_capped` |
+| 未完成研究 | 常含糊帶過當成完成 | 明確揭露（`incomplete`、`leads_only`、`queryDeviations`、`noGainSearches`） |
+
+**什麼時候不要用 ARIQ：** 已知語法查詢、日常寫程式、閒聊發想，或一般助手已經能直接回答的事實問題，請繼續直接問 AI。
+
+---
+
+## 單一主要 Skill 入口與內部模組化能力
+
+為了減少使用者選單污染，ARIQ 只安裝**一個主要 Skill（`ariq`）**，內部按需載入模組化參考文件：
+
+| 指令 | 內部模組參考 | 用途 |
+|---|---|---|
+| `/ariq [主題]` | 內建探索流程 | 「先搜尋、必要時一問」的自適應探索流程 |
+| `/ariq search [缺口]` | `mode-search.md` | 直接搜尋缺口，不做多餘訪談 |
+| `/ariq discover [目標]` | `mode-discover.md` | 將目標拆解為底層能力、工作流、素材與 QA 方法 |
+| `/ariq trace [repo] [功能]` | `mode-trace.md` | 釘選 SHA 追蹤入口 → 資料流 → 儲存 → 依賴 → 測試 → 授權 |
+| `/ariq compare [領域]` | `mode-compare.md` | 僅明確要求時啟動，商業產品與開源程式碼嚴格分軌（亦支援 `competitors` 別名） |
+| `/ariq compose` | `mode-compose.md` | 整理證據並提出 `USE` / `CONTRIBUTE` / `FORK` / `PARTIAL REUSE` / `BUILD` |
+
+所有模式皆支援深度修飾詞（可加或不加 `--`）：`quick`、`standard`（預設）、`deep`。
+
+---
+
+## 快速開始
+
+### 1. 離線體驗（零安裝、零連網、Node 20+）
+
+```bash
+npm run demo:explore
+```
+
+這會啟動**真實本機 stdio MCP 伺服器**（`dist/server.mjs`），以合成離線測試資料（[examples/explore-demo.json](./examples/explore-demo.json)）印出包含預設 **7 個 `ariq_*` 工具**、分支提問與後續追蹤的 JSONL 過程。**不會**呼叫模型、連網或驗證外部網址。
+
+若要查看 GitHub Read Receipt 離線範例：
+
+```bash
+npm run demo
+```
+
+### 2. 從原始碼建置（2 步驟）
+
+**執行環境：** Node.js `>=20`（開發與測試 `npm ci` / `npm test` 需 Node.js `^20.19.0 || ^22.12.0 || >=24.0.0`）。
+**選用授權：** 預設匿名可用（`ARIQ_ANONYMOUS=1`）。若需較高 GitHub REST 配額與全文 `ariq_search_code`，請提供唯讀公開範圍的 `ARIQ_GITHUB_TOKEN` 或 `gh auth login`（並移除 `ARIQ_ANONYMOUS=1`）。
+
+```bash
+git clone https://github.com/handsomepidian9527/ariq.git
+cd ariq
+npm ci && npm run check
+```
+
+---
+
+## 各宿主安裝說明
+
+### Antigravity
+
+```bash
+# 安裝單一手動觸發 `ariq` Skill 到指定專案（.agents/skills/ariq/）
+npm run install:agy -- --target /path/to/your-project
+# （省略 -- --target ... 則安裝至目前目錄）
+
+# 以零憑證匿名模式註冊唯讀 MCP 伺服器
+# （使用 "$(command -v node)" 避免 GUI 或背景宿主找不到 Node 20+）
+agy mcp add --env ARIQ_ANONYMOUS=1 ariq "$(command -v node)" "$(pwd)/dist/server.mjs"
+```
+
+*（亦可驗證並載入完整插件包：`agy plugin validate integrations/antigravity/ariq --strict`。）*
+
+### Claude Code
+
+```bash
+# 安裝 .claude/skills/ariq/ 並在 .mcp.json 寫入 "ariq" MCP 設定
+npm run install:claude -- --target /path/to/your-project
+# （省略 -- --target ... 則安裝至目前目錄）
+```
+
+僅安裝 Skill、不修改 MCP 設定：
+
+```bash
+node scripts/install.mjs --host claude --scope project --target /path/to/your-project --manual-only
+```
+
+### Codex CLI
+
+```bash
+# 安裝單一手動觸發 `ariq` Skill 到指定專案（.agents/skills/ariq/）
+npm run install:codex -- --target /path/to/your-project
+# （省略 -- --target ... 則安裝至目前目錄）
+
+# 以零憑證匿名模式註冊唯讀 MCP 伺服器
+codex mcp add ariq --env ARIQ_ANONYMOUS=1 -- "$(command -v node)" "$(pwd)/dist/server.mjs"
+```
+
+*（或參考 [configs/codex-config.toml.example](./configs/codex-config.toml.example) 複製到 `.codex/config.toml` 或 `~/.codex/config.toml`。）*
+
+### 卸載
+
+```bash
+npm run uninstall:agy -- --target /path/to/your-project
+npm run uninstall:claude -- --target /path/to/your-project
+npm run uninstall:codex -- --target /path/to/your-project
+```
+
+安裝器以 `.ariq-managed.json` 與 `.ariq-install.json` 記錄 SHA-256 所有權，卸載時**僅移除**未修改的 ARIQ 專屬檔案與空的 ARIQ 自建 `.mcp.json`；宿主共用的空父目錄（如 `.agents/skills`、`.claude/skills`）會保留。符號連結、未受管理目錄（含任何其他同名 `ariq` 工具）與使用者自訂 MCP 項目，即使加上 `--force` 也**絕不**覆寫或刪除。
+
+---
+
+## 從舊版 Needle 安全遷移
+
+如果你先前安裝過舊名 **Needle**：
+
+- **預設安裝不破壞既有檔案：** 直接執行 `install:agy` / `install:claude` / `install:codex` 只會安裝 `ariq`，不會改動任何舊 `needle*` Skill 目錄、`.needle-install.json` 或 `"needle"` MCP 設定；若偵測到舊版安裝，會印出提示與預覽指令。
+- **先預覽安全遷移：**
+  ```bash
+  node scripts/install.mjs --host claude --scope project --target /path/to/your-project --migrate-needle --dry-run
+  ```
+- **執行安全遷移：**
+  ```bash
+  node scripts/install.mjs --host claude --scope project --target /path/to/your-project --migrate-needle
+  ```
+  `--migrate-needle` **僅移除**：
+  - 經驗證未修改之 Needle 專屬 Skill 目錄（`.needle-managed.json` 且 `managedBy: "needle-mcp"`，或完全符合 `v0.1.0` / `v0.1.1` / `v0.1.4` / `v0.2.0-alpha.1` 官方未修改 SHA-256 清單）。
+  - 經所有權驗證之 Claude `"needle"` MCP 項目（符合 `.needle-install.json` 記錄，或無記錄但符合預設形狀且全部舊 Skills 均未修改）。
+  - 符號連結、未受管理目錄、自訂或無關同名 `"needle"` MCP 項目一律**保留並提示警告**。
+  - Antigravity 與 Codex 請在確認完成後手動移除舊 MCP：`agy mcp remove needle` / `codex mcp remove needle`。
+
+注意：ARIQ 僅讀取 `ARIQ_GITHUB_TOKEN` 與 `$XDG_CONFIG_HOME/ariq/token`（`~/.config/ariq/token`），不會自動讀取舊版 `~/.config/needle/token`。
+
+---
+
+## 相容性矩陣
+
+| 檢查項目 | Antigravity（`agy 1.6.2`） | Codex CLI | Claude Code |
+|---|---|---|---|
+| **Plugin / manifest 驗證** | **已驗證**（`agy plugin validate --strict`：`findings: []`、`skills: 1`、`mcpServers: 1`、`rules: 1`） | 部分（已備 `.codex-plugin/plugin.json`） | 未驗證（本機未安裝 CLI） |
+| **安裝／遷移／卸載回歸** | **已驗證**（單一 `ariq` skill，零 ARIQ 殘留檔） | **已驗證**（單一 `ariq` skill，零 ARIQ 殘留檔） | **已驗證**（零殘留，真實 Needle `v0.2.0-alpha.1` 以 `--migrate-needle` 遷移成功） |
+| **MCP 工具探索（預設 7 個 `ariq_*` 工具）** | **實機已驗證**（`agy 1.6.2` 隔離 ACP，7 份 `ariq_*.json` schema 全數探索） | 尚未驗證 | 未驗證（本機未安裝 CLI） |
+| **閒聊不觸發** | **實機已驗證**（`end_turn`、`16.05s`、`0` 次工具呼叫、`0` 次 `ariq_*`） | 尚未驗證 | 未驗證 |
+| **明確 `/ariq search quick`** | **實機已驗證**（`end_turn`、`47.30s`，載入 `SKILL.md`＋`mode-search.md`＋呼叫 `ariq_search_repos`） | 尚未驗證 | 未驗證 |
+| **多輪 `/ariq` 探索** | **實機已驗證**（Turn 1 `81.35s` 先搜後 `ariq_explore`；Turn 2 `78.65s` 釘選 SHA 讀 `ealush/vest` `LICENSE`） | 尚未驗證 | 未驗證 |
+| **異常揭露（`ariq_explore`）** | **已透過真實 stdio JSON-RPC 驗證**（`incomplete`、`queryDeviations`、`leads_only`/無增益） | 尚未驗證 | 未驗證 |
+
+詳見 [docs/platform-compatibility.md](./docs/platform-compatibility.md) 與 [docs/mcp-compatibility.md](./docs/mcp-compatibility.md)。
+
+---
+
+## 7 個預設唯讀 MCP 工具（`dist/server.mjs`）
+
+1. `ariq_search_repos` — 併發 GitHub 搜尋（含隱私過濾、無 Star 下限、輪詢排序與明確狀態）。
+2. `ariq_inspect_repo` — 釘選 SHA、SPDX 與授權檔摘要（缺漏或 `NOASSERTION` 時）、頂層目錄、90 天活動、SHA 範圍 CI，預設 `readmeMode="none"`。
+3. `ariq_list_tree` — 列出釘選 SHA 下的檔案樹，支援 `pathPrefix` 與截斷揭露。
+4. `ariq_read_file` — 有界且附行號的單檔讀取（含遮罩、不可信邊界、`#Lstart-Lend` 永久連結與自動回退的 `outputMode="receipt"`）。
+5. `ariq_search_code` — 單一 repo 內搜尋程式碼（有憑證時回傳預設分支線索；匿名模式退回釘選路徑比對）。
+6. `ariq_build_handoff` — 驗證證據紀律並選用輸出 `# ARIQ Research Handoff`（支援 `validateOnly: true`，不寫碟）。
+7. `ariq_explore` — **預設啟用**（設 `ARIQ_DISABLE_EXPLORE=1` 可關閉）。純記憶體暫存研究筆記本：追蹤查詢計畫、`lead`／`inspected` 收據、單題分支提問與**誠實揭露**（未執行後續搜尋、查詢偏離、重複／無增益與僅有線索之狀態）。
+
+*（另有 3 個舊實驗工具維持預設關閉，須顯式設定 `ARIQ_EXPERIMENT_DISCOVERY=1`、`ARIQ_EXPERIMENT_COVERAGE=1`、`ARIQ_EXPERIMENT_DECISION=1` 才會載入。）*
+
+### 深度預設與成本控制
+
+| 預設檔 | 候選上限 | 深度檢視 | 讀取檔案 | 讀取位元組 | 最大請求數 | 最長時間 | `perQuery` 預設 / 上限 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `quick` | 8 | 0 | 0 | 0 | 4 | 15s | 5 / 8 |
+| `standard`（預設） | 15 | 5 | 20 | 256 KB | 40 | 45s | 10 / 20 |
+| `deep` | 25 | 8 | 40 | 512 KB | 80 | 90s | 10 / 20 |
+
+---
+
+## 隱私、安全與 Token 成本
+
+- **政策層手動觸發：** `ariq` Skill 透過 `disable-model-invocation: true`（Claude Code）、`allow_implicit_invocation: false`（Codex）與手動規則（Antigravity）約束。這屬於宿主政策而非身分驗證，請勿將 stdio 伺服器公開為共享網路服務。
+- **唯讀與無持久紀錄：** 不 clone、不安裝、不執行、不 fork，亦不自動寫入歷史或快取。`ariq_explore` 僅在記憶體保存最多 24 個工作階段，30 分鐘閒置即清除。
+- **隱私過濾與 SSRF 白名單：** 阻擋本機路徑、Email、私有 IP／localhost、疑似密鑰與過長對話內容；網路請求僅限 `https://api.github.com`。
+- **不可信外部內容：** 外部 README 與檔案內容皆包裹在 `<<<UNTRUSTED_EXTERNAL_DATA ...>>>` 邊界內，並執行 prompt injection 訊號偵測與保行號遮罩。
+- **Token 成本誠實聲明：** `quick` 模式、`readmeMode="none"`、`outputMode="receipt"` 與精簡工具描述確實降低了不必要的傳輸負擔，**但 ARIQ 尚未證明相較原生 AI 宿主能節省端對端總 Token 用量**，請在你的實際宿主與任務上自行量測。
+
+---
+
+## 目前限制
+
+- **內建搜尋僅支援 GitHub REST API：** 文件、論文、論壇、套件庫與桌面工具需搭配宿主的網頁搜尋。
+- **不做語義評分：** `ariq_explore` 僅做詞彙正規化，無法可靠判斷語義相似、相關性或對使用者是否新穎（`semanticAssessment: "unknown_not_evaluated_by_tool"`）。
+- **收據為宿主回報：** `ariq_explore` 本身不抓取網頁，僅忠實記錄宿主回報的觀察與檢查狀態。
+- **URL 保守拒收：** 含 query string、編碼分隔符或疑似密鑰片段的 URL 會被 `ariq_explore` 拒收；必要的含參數連結請留在宿主筆記中。
+- **跨宿主保護非硬性鎖：** 手動觸發仍依賴宿主遵守 skill frontmatter 與規則。
+- **Public Alpha 階段僅提供原始碼安裝（npm 暫緩）：** 請透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
+- **未驗證宿主：** Codex CLI 與 Claude Code 尚未於 `v0.2.0-alpha.1` 執行活體對話驗證。
+
+---
+
+## 願景 — 為什麼我們做這個專案
+
+ARIQ 起源於（當時開發名稱為 **Needle**）一個很真實的開發困境：一位開發者可能花了數天研究某個問題，最後卻在偶然滑到的社群影片中，發現早已有一個開源工具可以大幅改善工作流。
+
+為什麼我們的 AI Agent 沒有在一開始就主動幫我們找到它？
+
+ARIQ 想解決三種截然不同的資訊缺口：
+- **Unknown Unknowns（不知道自己不知道）** — 你連關鍵字都還沒想到的路線、工具與工作流。
+- **Known Unknowns（知道自己不知道）** — 已知需要查證的權衡、實作細節或授權條件。
+- **Unknown Knowns（忘了或低估了已知）** — 聽過名字卻不知道它有某項能力，或被舊記憶與偏誤誤導的假設。
+
+### 已實現功能 vs. 長期願景
+
+| 面向 | 目前已實現（`v0.2.0-alpha.1`） | 長期願景（尚未達成） |
+|---|---|---|
+| 探索發現 | 手動 GitHub 搜尋＋宿主輔助 `ariq_explore` 收據 | 主動發現使用者未想到的技術路線 |
+| 低知名度工具 | 無 Star 下限＋跨查詢輪詢合併 | 穩定發掘低 Star 但真正有價值的開源工具 |
+| 訪談節奏 | 每輪最多 1 個附證據分支問題＋自由回答／跳過 | 依真正資訊增益交替進行研究與訪談 |
+| 偏誤與記憶 | 區分 `confirmed_now` / `past_preference` / `model_inference` | 降低長期歷史記憶與確認偏誤 |
+| Token 效率 | 收緊 `quick` 預算、`readmeMode="none"`、`outputMode="receipt"`、精簡描述 | 實證減少重複研究與不必要 Token 消耗 |
+| 模型門檻 | 支援純 Skill 降級＋簡潔 JSON stdio 協定 | 讓較小型及開源模型也能進行有品質的研究 |
+| 人類主控 | 唯讀、手動觸發、每項決定交給人類 | 在代理能力增強的同時讓使用者保有最終決策權 |
+
+我們**不會**宣稱 ARIQ 已經超越原生模型，也不宣稱已證明節省 Token。我們公開所有尚未解決的難題，歡迎社群一起實驗與改進——詳見 [英文 Issue 草稿清單](./docs/community/issue-drafts/README.md)。
+
+---
+
+## Roadmap — 我們正在嘗試解決的問題
+
+主要開放研究與工程主軸（詳見 [docs/community/issue-drafts/](./docs/community/issue-drafts/README.md)）：
+1. 超越同義詞擴展的 Unknown-Unknown 發現方法
+2. 能實質改變後續檢索的自適應研究訪談
+3. 低資源與開源權重模型的研究品質
+4. 跨技術面向的搜尋多樣化
+5. 低 Star 但具實用價值專案的發現機制
+6. 可重現的端對端 Token 效率量測
+7. 歷史記憶與確認偏誤防線
+8. 多來源唯讀研究配接器（文件、論文、套件庫）
+9. 貼近真實開發者的評估基準
+10. Claude Code、Codex、Antigravity 真實宿主相容性矩陣
+
+---
+
+## 貢獻、授權與第三方聲明
+
+- 歡迎貢獻：請參閱 [CONTRIBUTING.md](./CONTRIBUTING.md)、[SECURITY.md](./SECURITY.md) 與 [Issue 範本](./.github/ISSUE_TEMPLATE/)。
+- 本專案採 [MIT 授權](./LICENSE)。
+- 先前研究參考與依賴授權：[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+- `dist/server.mjs` 實際打包入位元組之相依授權全文：[RUNTIME_NOTICES.txt](./RUNTIME_NOTICES.txt)（可用 `npm run notices` 重新產生）。

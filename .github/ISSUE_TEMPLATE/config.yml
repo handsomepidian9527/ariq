@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability report
+    url: https://github.com/handsomepidian9527/ariq/blob/main/SECURITY.md
+    about: Please read SECURITY.md before reporting security or privacy issues.

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ariq",
+  "version": "0.2.0-alpha.1",
+  "description": "ARIQ (Adaptive Research, Inquiry & Questioning) \u2014 manually invoked, read-only research companion (MCP server and skill) for Claude Code, Codex, and Antigravity.",
+  "author": {
+    "name": "ARIQ Contributors"
+  },
+  "homepage": "https://github.com/handsomepidian9527/ariq",
+  "repository": "https://github.com/handsomepidian9527/ariq",
+  "license": "MIT",
+  "keywords": [
+    "ariq",
+    "adaptive-research",
+    "mcp",
+    "research",
+    "pre-build",
+    "evidence",
+    "open-source",
+    "build-vs-reuse",
+    "agent-skills"
+  ]
+}

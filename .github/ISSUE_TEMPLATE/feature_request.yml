@@ -1,0 +1,30 @@
+name: Feature request
+description: Propose a focused improvement that preserves ARIQ's manual-only, read-only design.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What real developer workflow gap does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety, privacy & cost impact
+      description: Does this keep manual-only invocation, read-only operation, zero forced API keys, and honest gap reporting?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+    validations:
+      required: true

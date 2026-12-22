@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build outputs (shipped inside npm tarball and release artifact)
+dist/
+
+# Test & coverage
+coverage/
+
+# Packaging artifacts
+*.tgz
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
+
+# Logs & temp
+*.log
+tmp/
+.ariq-tmp/

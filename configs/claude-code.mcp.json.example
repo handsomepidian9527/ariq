@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "ariq": {
+      "command": "node",
+      "args": [
+        "/ABSOLUTE/PATH/TO/ariq/dist/server.mjs"
+      ],
+      "env": {
+        "ARIQ_DEFAULT_DEPTH": "standard",
+        "ARIQ_ANONYMOUS": "1"
+      }
+    }
+  }
+}

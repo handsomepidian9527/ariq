@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['20', '22']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Clean install
+        run: npm ci
+
+      - name: Sync, typecheck, build, and test
+        run: npm run check
+
+      - name: Verify synced Antigravity skills match skills/
+        run: diff -ru skills integrations/antigravity/ariq/skills
+
+      - name: Verify bundled runtime notices match lockfile
+        run: |
+          node scripts/bundled-notices.mjs . > /tmp/RUNTIME_NOTICES.check
+          diff -u RUNTIME_NOTICES.txt /tmp/RUNTIME_NOTICES.check
+          diff -u RUNTIME_NOTICES.txt integrations/antigravity/ariq/RUNTIME_NOTICES.txt
+
+      - name: Verify offline demos
+        run: |
+          node scripts/demo.mjs
+          node scripts/explore.mjs > /dev/null
+
+      - name: Audit dependencies (high+)
+        run: npm audit --audit-level=high
+
+      - name: Inspect npm pack contents
+        run: npm pack --dry-run

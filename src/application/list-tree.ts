@@ -1,0 +1,90 @@
+/**
+ * Lists repository tree entries at a pinned commit SHA (optional pathPrefix filter).
+ */
+
+import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
+import type { SourceStatus } from '../domain/evidence.ts';
+import { parseRepoName, sanitizeGitRef, sanitizeRepoPath } from '../domain/repo-name.ts';
+import { RequestBudgetError, runMetered } from './metered.ts';
+import { SourceRateLimitedError, type RepositorySource, type TreeEntry } from './ports/repository-source.ts';
+
+const DEFAULT_MAX_ENTRIES = 200;
+
+export interface ListTreeResult {
+  status: SourceStatus;
+  repo: string;
+  pinnedCommitSha: string | null;
+  pathPrefix: string;
+  entries: TreeEntry[];
+  truncated: boolean;
+  gaps: string[];
+  budget: CallBudgetSnapshot;
+}
+
+export async function listTree(
+  deps: { source: RepositorySource; budget: BudgetTracker },
+  input: { repo: string; ref?: string; pathPrefix?: string; maxEntries?: number },
+): Promise<ListTreeResult> {
+  return deps.budget.withActiveSpan(() => runListTree(deps, input));
+}
+
+async function runListTree(
+  deps: { source: RepositorySource; budget: BudgetTracker },
+  input: { repo: string; ref?: string; pathPrefix?: string; maxEntries?: number },
+): Promise<ListTreeResult> {
+  const { source, budget } = deps;
+  const scope = budget.beginCall();
+  budget.consumeToolCall();
+  const repo = parseRepoName(input.repo);
+  const requestedRef = input.ref ? sanitizeGitRef(input.ref) : 'HEAD';
+  const pathPrefix = input.pathPrefix ? sanitizeRepoPath(input.pathPrefix) : '';
+  const maxEntries = Math.max(1, Math.min(500, input.maxEntries ?? DEFAULT_MAX_ENTRIES));
+
+  if (!budget.canMakeRequest(1, scope)) {
+    return { status: 'budget_capped', repo, pinnedCommitSha: null, pathPrefix, entries: [], truncated: false, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
+  try {
+    let ref = requestedRef;
+    if (!/^[0-9a-f]{40}$/i.test(requestedRef)) {
+      ref = await runMetered(budget, scope, controller.signal, (opts) =>
+        source.resolveCommitSha(repo, requestedRef, opts),
+      );
+    }
+
+    if (!budget.canMakeRequest(1, scope)) {
+      return { status: 'budget_capped', repo, pinnedCommitSha: ref, pathPrefix, entries: [], truncated: false, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
+    }
+
+    const treeRes = await runMetered(budget, scope, controller.signal, (opts) =>
+      source.tree(repo, ref, true, opts),
+    );
+    const filtered = pathPrefix
+      ? treeRes.entries.filter((entry) => entry.path === pathPrefix || entry.path.startsWith(`${pathPrefix}/`))
+      : treeRes.entries;
+    const entries = filtered.slice(0, maxEntries);
+    const truncated = treeRes.truncated || filtered.length > maxEntries;
+    if (truncated) {
+      scope.addGap(`Tree listing for ${repo}@${ref} truncated at ${entries.length} entries (total matched: ${filtered.length}).`);
+    }
+
+    return {
+      status: entries.length === 0 ? (treeRes.truncated ? 'failed' : 'empty') : 'ok',
+      repo,
+      pinnedCommitSha: ref,
+      pathPrefix,
+      entries,
+      truncated,
+      gaps: scope.gaps,
+      budget: budget.snapshotForCall(scope),
+    };
+  } catch (error) {
+    const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
+    scope.addGap(`Tree listing failed for ${repo}: ${error instanceof Error ? error.message : 'error'}`);
+    return { status, repo, pinnedCommitSha: null, pathPrefix, entries: [], truncated: false, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
+  } finally {
+    clearTimeout(timer);
+  }
+}

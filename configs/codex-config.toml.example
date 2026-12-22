@@ -1,0 +1,9 @@
+[mcp_servers.ariq]
+command = "node"
+args = ["/ABSOLUTE/PATH/TO/ariq/dist/server.mjs"]
+startup_timeout_sec = 10
+
+[mcp_servers.ariq.env]
+ARIQ_DEFAULT_DEPTH = "standard"
+ARIQ_ANONYMOUS = "1" # Skips all credential discovery.
+# ARIQ_NO_GH_TOKEN = "1" alone skips only gh auth token; it still accepts environment/file credentials.

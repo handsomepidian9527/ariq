@@ -1,0 +1,6 @@
+interface:
+  display_name: ARIQ Research Companion
+  short_description: Manual-only adaptive research, inquiry, and evidence handoff
+  default_prompt: Use $ariq to research existing tools, code evidence, comparisons, or build-vs-reuse options only when I explicitly invoke it.
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,7 @@
+[
+ {"activated":true,"step":"observe","depth":"standard","query":"document archive delivery methods","sources":[{"url":"https://example.org/portable","kind":"docs","capability":"Portable package","level":"inspected","locator":"Export section"},{"url":"https://example.org/stream","kind":"workflow","capability":"Incremental retrieval","level":"inspected","locator":"Network section"}]},
+ {"activated":true,"step":"question","sessionId":"$session","dimension":"connection","prompt":"Does this need to work when disconnected?","options":[{"label":"Offline for the whole visit","evidence":"e1","query":"offline archival packaging examples"},{"label":"A link is fine","evidence":"e2","query":"stream archived documents examples"}]},
+ {"activated":true,"step":"answer","sessionId":"$session","choice":1},
+ {"activated":true,"step":"observe","sessionId":"$session","query":"offline archival packaging examples","sources":[{"url":"https://example.org/export","kind":"docs","capability":"Self-contained export","level":"lead"}]},
+ {"activated":true,"step":"finish","sessionId":"$session","picks":["e1","e3"]}
+]

@@ -1,0 +1,47 @@
+name: Bug report
+description: Report a reproducible bug or incorrect status/disclosure in ARIQ.
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the unexpected behavior.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ARIQ version & host
+      placeholder: v0.2.0-alpha.1 / Codex CLI 0.x / Claude Code 1.x / agy 1.6.x
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version & OS
+      placeholder: Node v22.x / macOS arm64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include ONLY sanitized, public inputs. Never paste tokens, private paths, or private chat transcripts.
+      placeholder: |
+        1. Run ...
+        2. Call ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized output / error
+      render: text

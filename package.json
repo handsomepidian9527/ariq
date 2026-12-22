@@ -1,0 +1,93 @@
+{
+  "name": "ariq",
+  "version": "0.2.0-alpha.1",
+  "description": "ARIQ (Adaptive Research, Inquiry & Questioning) \u2014 manually invoked, read-only research companion (MCP server and skill) for Claude Code, Codex, and Antigravity.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "ariq": "dist/server.mjs"
+  },
+  "files": [
+    "dist/server.mjs",
+    "skills",
+    "configs",
+    "integrations/antigravity/ariq/plugin.json",
+    "integrations/antigravity/ariq/mcp_config.json",
+    "integrations/antigravity/ariq/rules",
+    "integrations/antigravity/ariq/assets",
+    "integrations/antigravity/ariq/skills",
+    "integrations/antigravity/ariq/dist/server.mjs",
+    "integrations/antigravity/ariq/RUNTIME_NOTICES.txt",
+    "integrations/antigravity/ariq/LICENSE",
+    "integrations/antigravity/ariq/THIRD_PARTY_NOTICES.md",
+    "scripts/install.mjs",
+    "scripts/legacy-manifests.mjs",
+    "scripts/demo.mjs",
+    "scripts/explore.mjs",
+    "examples/demo-fixture.mjs",
+    "examples/explore-demo.json",
+    "docs/platform-compatibility.md",
+    "docs/mcp-compatibility.md",
+    "docs/prior-art-comparison.md",
+    "docs/optional-integrations-evaluation.md",
+    "plugin.json",
+    ".claude-plugin",
+    ".codex-plugin",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "RUNTIME_NOTICES.txt",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "README.zh-TW.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node scripts/build.mjs",
+    "sync-skills": "node scripts/sync-skills.mjs",
+    "notices": "node scripts/bundled-notices.mjs . > RUNTIME_NOTICES.txt && node -e \"require('fs').copyFileSync('RUNTIME_NOTICES.txt','integrations/antigravity/ariq/RUNTIME_NOTICES.txt')\"",
+    "check": "npm run sync-skills && npm run typecheck && npm run build && npm test",
+    "prepack": "npm run sync-skills && npm run build",
+    "demo": "node scripts/demo.mjs",
+    "demo:explore": "node scripts/explore.mjs",
+    "install:agy": "node scripts/install.mjs --host antigravity --scope project",
+    "install:claude": "node scripts/install.mjs --host claude --scope project",
+    "install:codex": "node scripts/install.mjs --host codex --scope project",
+    "uninstall:agy": "node scripts/install.mjs --host antigravity --scope project --uninstall",
+    "uninstall:claude": "node scripts/install.mjs --host claude --scope project --uninstall",
+    "uninstall:codex": "node scripts/install.mjs --host codex --scope project --uninstall"
+  },
+  "keywords": [
+    "ariq",
+    "adaptive-research",
+    "inquiry",
+    "mcp",
+    "model-context-protocol",
+    "research",
+    "pre-build",
+    "open-source",
+    "github",
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "antigravity"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/handsomepidian9527/ariq.git"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12"
+  }
+}

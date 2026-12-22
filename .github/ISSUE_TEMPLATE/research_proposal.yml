@@ -1,0 +1,31 @@
+name: Research proposal
+description: Propose an experiment or evaluation for discovery, interviews, bias, or token efficiency.
+labels: [research]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Research question
+      placeholder: Which information gap (Unknown Unknowns, Known Unknowns, Unknown Knowns) does this target?
+    validations:
+      required: true
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Hypothesis & baseline
+      description: Define the exact baseline arm (e.g., native host under identical budget) and what counts as a negative result.
+    validations:
+      required: true
+  - type: textarea
+    id: method
+    attributes:
+      label: Minimal reproducible protocol
+      description: Avoid private data, arbitrary scoring formulas, or unmeasured billing claims.
+    validations:
+      required: true
+  - type: textarea
+    id: limits
+    attributes:
+      label: Known limitations & confounds
+    validations:
+      required: true
