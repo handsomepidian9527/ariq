@@ -45,8 +45,9 @@ for (const d of [...pkgDirs].sort()) {
     throw Error('License missing: ' + p.name);
   }
   for (const f of files) {
+    const raw = (await readFile(join(dir, f), 'utf8')).replace(/\r\n/g, '\n').trimEnd();
     chunks.push(
-      '\n===== ' + p.name + '@' + p.version + ' / ' + f + ' =====\n' + (await readFile(join(dir, f), 'utf8')).trimEnd(),
+      '\n===== ' + p.name + '@' + p.version + ' / ' + f + ' =====\n' + raw,
     );
   }
 }
