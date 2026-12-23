@@ -38,6 +38,18 @@ function captureIo() {
 }
 
 describe('ARIQ installer hardening & mode-switching regressions', () => {
+  it('refuses symlinked host-config ancestors below selected anchor on install and uninstall', async () => {
+    const project = await makeTempDir('ariq-parent-sym-');
+    const outside = await makeTempDir('ariq-parent-outside-');
+    await symlink(outside, join(project, '.agents'), 'dir');
+    const opts = {host: 'codex', scope: 'project', targetDir: project};
+    for (const mode of [{}, {uninstall: true}, {force: true}, {dryRun: true}]) {
+      await expect(runInstall({...opts, ...mode}, captureIo().io)).rejects.toThrow(/inside installation anchor/);
+    }
+    expect(existsSync(join(outside, 'skills'))).toBe(false);
+    expect(existsSync(join(outside, '.ariq-install.json'))).toBe(false);
+  });
+
   it('P1-1a: protects a symlinked target skill directory on install, update, and uninstall (even with --force)', async () => {
     const project = await makeTempDir('ariq-p1-sym-root-');
     const outside = await makeTempDir('ariq-p1-outside-root-');

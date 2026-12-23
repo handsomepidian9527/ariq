@@ -60,6 +60,8 @@ ARIQ：  [1] 先執行低成本公開搜尋（不先拋出制式問卷）
 
 ## 快速開始
 
+本研究候選版新增[明示 host/scope 安裝、更新、卸載及 doctor](docs/scoped-installation.md)，不在公開 alpha.2 裡。Skill 已安裝、MCP 已註冊、runtime 可用與真實宿主對話驗證是不同的狀態。
+
 ### 1. 方式 A — 從 GitHub Release Tarball 安裝（建議快速試用）
 
 從 [`v0.2.0-alpha.2` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.2) 下載 `ariq-0.2.0-alpha.2.tgz` 與 `SHA256SUMS.txt`：

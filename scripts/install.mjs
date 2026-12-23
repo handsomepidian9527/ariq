@@ -541,9 +541,10 @@ async function readReceipt(path, managedBy = MANAGED_BY) {
   await assertReceiptNotSymlink(path);
   try {
     const parsed = JSON.parse(await readFile(path, 'utf8'));
-    if (parsed && typeof parsed === 'object' && parsed.hosts && typeof parsed.hosts === 'object') {
+    if (parsed && parsed.managedBy === managedBy && parsed.hosts && typeof parsed.hosts === 'object' && !Array.isArray(parsed.hosts)) {
       return { existed: true, data: parsed };
     }
+    throw new Error('Unrecognized ownership receipt; not overwriting.');
   } catch (err) {
     if (err.code !== 'ENOENT') {
       throw new Error(`Cannot safely read/parse receipt ${path}: ${err.message}`);
@@ -563,6 +564,7 @@ async function writeReceipt(path, receipt) {
 }
 
 async function readJsonConfig(configPath) {
+  await assertReceiptNotSymlink(configPath);
   try {
     const existing = await readFile(configPath, 'utf8');
     const parsed = JSON.parse(existing);
@@ -740,6 +742,25 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
 
   const version = await readAriqVersion();
   const destRoot = skillsTargetDir(opts);
+  // Refuse symlinked host-owned ancestors below the explicit workspace/home
+  // anchor. Keep OS-level symlinks above that anchor supported.
+  const anchor = resolve(opts.scope === 'user' ? opts.homeDir : opts.targetDir);
+  const relRoot = relative(anchor, destRoot);
+  if (relRoot.startsWith('..' + sep) || relRoot === '..') {
+    throw new Error('Skill root escapes selected installation anchor');
+  }
+  let ancestor = anchor;
+  for (const segment of relRoot.split(sep).filter(Boolean)) {
+    ancestor = join(ancestor, segment);
+    try {
+      const st = await lstat(ancestor);
+      if (st.isSymbolicLink() || !st.isDirectory()) {
+        throw new Error(`Refusing symbolic link or non-directory inside installation anchor: ${ancestor}`);
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
   const srcRoot = resolve(rootDir, 'skills');
   const receiptPath = receiptPathFor(opts);
   const receiptState = await readReceipt(receiptPath, MANAGED_BY);
@@ -1156,10 +1177,12 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
     };
   } else if (opts.host === 'antigravity') {
     const serverPath = resolve(rootDir, 'dist/server.mjs');
+    io.log('Skill-only outcome: this legacy installer did not register or verify Antigravity MCP.');
     io.log(`Next step for Antigravity MCP:\n  agy mcp add --env ARIQ_ANONYMOUS=1 ariq "$(command -v node)" "${serverPath}"`);
     io.log('(Or validate & install plugin bundle: agy plugin validate integrations/antigravity/ariq --strict)');
   } else if (opts.host === 'codex') {
     const serverPath = resolve(rootDir, 'dist/server.mjs');
+    io.log('Skill-only outcome: this legacy installer did not register or verify Codex MCP.');
     io.log(`Next step for Codex MCP:\n  codex mcp add ariq --env ARIQ_ANONYMOUS=1 -- "$(command -v node)" "${serverPath}"`);
     io.log('Or copy configs/codex-config.toml.example into ~/.codex/config.toml (or .codex/config.toml).');
   }

@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "ariq": "dist/server.mjs"
+    "ariq": "scripts/cli.mjs"
   },
   "files": [
     "dist/server.mjs",
@@ -40,7 +40,12 @@
     "CONTRIBUTING.md",
     "CHANGELOG.md",
     "README.md",
-    "README.zh-TW.md"
+    "README.zh-TW.md",
+    "scripts/cli.mjs",
+    "scripts/scoped-manager.mjs",
+    "scripts/scoped-files.mjs",
+    "scripts/probe-runtime.mjs",
+    "docs/scoped-installation.md"
   ],
   "engines": {
     "node": ">=20"

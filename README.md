@@ -61,6 +61,8 @@ Depth modifiers work across all modes (with or without `--`): `quick`, `standard
 
 ## Quick Start
 
+Private research branch only: see [Scoped install, update, uninstall and doctor](docs/scoped-installation.md). A Skill, a registered MCP, a verified local runtime and a real host conversation are separate states.
+
 ### 1. Option A — Install from GitHub Release tarball (recommended for quick trial)
 
 Download `ariq-0.2.0-alpha.2.tgz` and `SHA256SUMS.txt` from the [`v0.2.0-alpha.2` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.2):
