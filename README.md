@@ -7,9 +7,9 @@
 ARIQ is a manually invoked, read-only research companion for developers and AI agents.
 It helps you discover what already exists, what you might have overlooked, and what is actually worth building — formerly developed under the working name **Needle**.
 
-[繁體中文](./README.zh-TW.md) · [Quick Start](#quick-start) · [Compatibility](#compatibility-matrix) · [Migrating from Needle](#migrating-from-needle) · [Vision](#vision--why-we-built-this) · [Limitations](#current-limitations) · [Changelog](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.2.md)
+[繁體中文](./README.zh-TW.md) · [Quick Start](#quick-start) · [Compatibility](#compatibility-matrix) · [Migrating from Needle](#migrating-from-needle) · [Vision](#vision--why-we-built-this) · [Limitations](#current-limitations) · [Changelog](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.3.md)
 
-> **Status:** `v0.2.0-alpha.2` (Public Alpha) · MIT License · Node.js `>=20` runtime · Read-only & zero mandatory API keys · Single primary skill (`ariq`)
+> **Status:** `v0.2.0-alpha.3` (Public Alpha) · MIT License · Node.js `>=20` runtime · Read-only & zero mandatory API keys · Single primary skill (`ariq`)
 
 ```text
 You:    /ariq quick I want to improve form state handling, not sure which approach fits
@@ -61,19 +61,28 @@ Depth modifiers work across all modes (with or without `--`): `quick`, `standard
 
 ## Quick Start
 
+### New to MCP? Skill vs. MCP Server
+
+If you have never used MCP before, ARIQ has **two small local pieces** — you do not need any cloud account or paid API key:
+
+- **Skill (`skills/ariq/`)** — A set of Markdown instructions that teaches your AI assistant *when and how* to run ARIQ. It stays dormant until you manually invoke it (`/ariq` in Antigravity or Claude Code, `$ariq` in Codex CLI).
+- **MCP Server (`dist/server.mjs`)** — A local, read-only Node.js helper process started over standard input/output (stdio). It provides the **7 `ariq_*` tools** (GitHub search, pinned-SHA code reads, handoff checks, and the in-memory `ariq_explore` notebook).
+
+A Skill being installed, an MCP server being registered, the local runtime responding to `doctor`, and a real host chat obeying manual-only invocation are **four separate checks**. See [docs/scoped-installation.md](./docs/scoped-installation.md) for the exact state model.
+
 ### 1. Option A — Install from GitHub Release tarball (recommended for quick trial)
 
-Download `ariq-0.2.0-alpha.2.tgz` and `SHA256SUMS.txt` from the [`v0.2.0-alpha.2` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.2):
+Download `ariq-0.2.0-alpha.3.tgz` and `SHA256SUMS.txt` from the [`v0.2.0-alpha.3` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.3):
 
 ```bash
 # Verify SHA-256 checksum (Linux: sha256sum -c SHA256SUMS.txt)
 shasum -a 256 -c SHA256SUMS.txt
 
-# Unpack and run directly (includes built dist/server.mjs)
-tar -xzf ariq-0.2.0-alpha.2.tgz
+# Unpack and run directly (includes built dist/server.mjs and dist/config-parsers.mjs)
+tar -xzf ariq-0.2.0-alpha.3.tgz
 cd package
 node scripts/explore.mjs
-# (Or install into a Node.js project: npm install ./ariq-0.2.0-alpha.2.tgz)
+# (Or install into a Node.js project: npm install ./ariq-0.2.0-alpha.3.tgz)
 ```
 
 ### 2. Option B — Clone, install, and build from source
@@ -82,7 +91,7 @@ node scripts/explore.mjs
 **Optional auth:** Works unauthenticated (`ARIQ_ANONYMOUS=1`). For higher GitHub REST limits and full-text `ariq_search_code`, provide a read-only public token via `ARIQ_GITHUB_TOKEN` or `gh auth login` (omit `ARIQ_ANONYMOUS=1`).
 
 ```bash
-git clone --branch v0.2.0-alpha.2 --depth 1 https://github.com/handsomepidian9527/ariq.git
+git clone --branch v0.2.0-alpha.3 --depth 1 https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
 ```
@@ -105,7 +114,31 @@ npm run demo
 
 ## Installation by Host
 
-### Antigravity
+### Unified Scoped Manager (Recommended)
+
+The scoped manager (`node scripts/cli.mjs ...`, or `ariq ...` when installed as a package bin) installs a private runtime copy, the single `ariq` skill, and the host MCP config together, verifies the stdio handshake with `doctor`, supports atomic rollback on handled failures, and requires **no Python**.
+
+```bash
+# Antigravity (user scope — lossless surgical merge of mcpServers.ariq in ~/.gemini/config/mcp_config.json)
+node scripts/cli.mjs install --host antigravity --scope user
+node scripts/cli.mjs doctor  --host antigravity --scope user --host-cli "$(command -v agy)"
+node scripts/cli.mjs update  --host antigravity --scope user
+node scripts/cli.mjs uninstall --host antigravity --scope user
+
+# Codex CLI (project or user scope — bundled smol-toml validation, zero Python required)
+node scripts/cli.mjs install --host codex --scope project --target /path/to/your-project
+node scripts/cli.mjs doctor  --host codex --scope project --target /path/to/your-project
+
+# Claude Code (project scope — new or wholly owned .mcp.json only)
+node scripts/cli.mjs install --host claude --scope project --target /path/to/your-project
+node scripts/cli.mjs doctor  --host claude --scope project --target /path/to/your-project
+```
+
+> With no arguments, `ariq` / `node scripts/cli.mjs` still starts the stdio MCP server. Existing configs, modified files, symlinks, and unmanaged entries named `ariq` are **never** overwritten. For details and exact trigger names (`/ariq` vs `$ariq`), see [docs/scoped-installation.md](./docs/scoped-installation.md).
+
+### Manual / Legacy Host Setup
+
+#### Antigravity
 
 ```bash
 # Install the single manual-only `ariq` skill into your target project (.agents/skills/ariq/)
@@ -119,7 +152,7 @@ agy mcp add --env ARIQ_ANONYMOUS=1 ariq "$(command -v node)" "$(pwd)/dist/server
 
 *(Alternatively, validate and load the self-contained plugin bundle: `agy plugin validate integrations/antigravity/ariq --strict`.)*
 
-### Claude Code
+#### Claude Code
 
 ```bash
 # Installs .claude/skills/ariq/ AND writes the "ariq" MCP entry in .mcp.json
@@ -133,7 +166,7 @@ For skills-only mode (no MCP config changes):
 node scripts/install.mjs --host claude --scope project --target /path/to/your-project --manual-only
 ```
 
-### Codex CLI
+#### Codex CLI
 
 ```bash
 # Install the single manual-only `ariq` skill into your target project (.agents/skills/ariq/)
@@ -146,7 +179,7 @@ codex mcp add ariq --env ARIQ_ANONYMOUS=1 -- "$(command -v node)" "$(pwd)/dist/s
 
 *(Or copy [configs/codex-config.toml.example](./configs/codex-config.toml.example) into `.codex/config.toml` or `~/.codex/config.toml`.)*
 
-### Uninstall
+#### Uninstall (Legacy Installer)
 
 ```bash
 npm run uninstall:agy -- --target /path/to/your-project
@@ -154,7 +187,7 @@ npm run uninstall:claude -- --target /path/to/your-project
 npm run uninstall:codex -- --target /path/to/your-project
 ```
 
-The installer tracks exact SHA-256 ownership in `.ariq-managed.json` and `.ariq-install.json`. It removes **only** unmodified ARIQ-owned files and empty ARIQ-created `.mcp.json` files; shared empty host parent directories (such as `.agents/skills` or `.claude/skills`) are intentionally kept. Symbolic links, unmanaged directories (including any unrelated tool named `ariq`), and customized MCP entries are **never** overwritten or deleted — even with `--force`.
+The legacy installer tracks exact SHA-256 ownership in `.ariq-managed.json` and `.ariq-install.json`. It removes **only** unmodified ARIQ-owned files and empty ARIQ-created `.mcp.json` files; shared empty host parent directories (such as `.agents/skills` or `.claude/skills`) are intentionally kept. Symbolic links, unmanaged directories (including any unrelated tool named `ariq`), and customized MCP entries are **never** overwritten or deleted — even with `--force`. Do not mix the legacy installer and `scripts/cli.mjs` on the same skill directory.
 
 ---
 
@@ -236,8 +269,25 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 - **Host-reported receipts:** `ariq_explore` never fetches URLs itself; it records what the host claims it observed and inspected.
 - **URL conservatism:** `ariq_explore` rejects URLs containing query strings, encoded delimiters, or secret-like fragments. Keep necessary query-bearing links in the host's own notes.
 - **No automatic cross-host guarantees:** Manual-only enforcement depends on the host respecting skill frontmatter and rules.
-- **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.2` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
-- **Unverified hosts:** Codex CLI and Claude Code live chats have **not** yet been verified on `v0.2.0-alpha.2`.
+- **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.3` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
+- **Unverified hosts & platforms:** Codex CLI live model chats, Claude Code live chats, and Windows permissions/paths have **not** yet been verified on `v0.2.0-alpha.3`.
+- **No proven advantage or token savings:** ARIQ does **not** claim to save total billed tokens or outperform native AI assistants.
+
+---
+
+## Troubleshooting
+
+| Symptom / Error | Cause | How to Fix |
+|---|---|---|
+| `Built runtime dist/server.mjs not found` | Running from a source clone before building | Run `npm ci && npm run build` (or `npm run check`) first. |
+| `npm ci` / `vitest` fails on older Node | Vitest 4 requires Node `^20.19.0 \|\| ^22.12.0 \|\| >=24.0.0` | Upgrade Node (runtime `dist/server.mjs` only needs Node `>=20`). |
+| `Existing ... is not ours: preserved` | An unmanaged skill, config, or unrelated `ariq` entry already exists | Inspect it manually or remove the old install with its own uninstaller; ARIQ never overwrites user files. |
+| `Owned files or registration modified/missing` | You edited a managed skill, runtime, or MCP entry | Revert your edit or reconcile/remove manually so your changes are not lost. |
+| Codex project `doctor --host-cli` exits `2` | Codex keeps project `.codex/config.toml` inactive until trusted | Mark the project trusted inside Codex CLI itself, or use `--scope user` if you explicitly want user-wide registration. |
+| `Antigravity MCP configuration is user-scoped` | Passed `--host antigravity --scope project` | Use `--host antigravity --scope user` explicitly for MCP + skill, or `npm run install:agy` for project-only skills. |
+| GitHub `rate_limited` status | Anonymous GitHub REST API quota reached | Retry later, or provide a read-only public token via `ARIQ_GITHUB_TOKEN` / `gh auth login` (and omit `ARIQ_ANONYMOUS=1`). |
+| Stale `.ariq-scoped-manager.lock` | Previous install/update crashed or received `SIGKILL` | Check no `ariq` process is running, inspect the target files, then delete the lock file manually. |
+| `node scripts/demo.mjs` fails on unpacked `.tgz` | `demo.mjs` imports `@modelcontextprotocol/sdk` (not bundled in `.tgz`) | Run the zero-dependency `node scripts/explore.mjs` instead, or run `npm ci` from a source clone before `npm run demo`. |
 
 ---
 
@@ -254,7 +304,7 @@ ARIQ is built around three distinct information gaps:
 
 ### What Works Today vs. Long-Term Vision
 
-| Area | Available Today (`v0.2.0-alpha.2`) | Long-Term Vision (Not Yet Achieved) |
+| Area | Available Today (`v0.2.0-alpha.3`) | Long-Term Vision (Not Yet Achieved) |
 |---|---|---|
 | Discovery | Manual GitHub REST search + host-assisted `ariq_explore` receipts | Proactively surfacing technical routes the user never thought to ask about |
 | Low-star tools | No star-count cutoff + round-robin query merging | Reliable discovery of genuinely useful, low-visibility open-source tools |

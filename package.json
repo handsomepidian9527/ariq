@@ -1,11 +1,11 @@
 {
   "name": "ariq",
-  "version": "0.2.0-alpha.2",
+  "version": "0.2.0-alpha.3",
   "description": "ARIQ (Adaptive Research, Inquiry & Questioning) — manually invoked, read-only research companion (MCP server and skill) for Claude Code, Codex, and Antigravity.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "ariq": "dist/server.mjs"
+    "ariq": "scripts/cli.mjs"
   },
   "files": [
     "dist/server.mjs",
@@ -40,7 +40,13 @@
     "CONTRIBUTING.md",
     "CHANGELOG.md",
     "README.md",
-    "README.zh-TW.md"
+    "README.zh-TW.md",
+    "scripts/cli.mjs",
+    "scripts/scoped-manager.mjs",
+    "scripts/scoped-files.mjs",
+    "dist/config-parsers.mjs",
+    "scripts/probe-runtime.mjs",
+    "docs/scoped-installation.md"
   ],
   "engines": {
     "node": ">=20"
@@ -88,6 +94,8 @@
   "devDependencies": {
     "@types/node": "^22.15.0",
     "esbuild": "^0.28.0",
+    "jsonc-parser": "^3.3.1",
+    "smol-toml": "^1.9.1",
     "typescript": "^5.8.3",
     "vitest": "^4.1.12"
   }

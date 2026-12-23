@@ -6,9 +6,9 @@
 
 ARIQ 是一個專為開發者與 AI 代理設計的**手動觸發、唯讀研究夥伴**，幫你在動手造輪子前先看清已經有哪些工具、可能漏掉了什麼路線，以及真正值得自己打造的部分。本專案原名 **Needle**，現正式更名為 **ARIQ**。
 
-[English](./README.md) · [快速開始](#快速開始) · [相容性矩陣](#相容性矩陣) · [從舊版 Needle 安全遷移](#從舊版-needle-安全遷移) · [願景](#願景--為什麼我們做這個專案) · [目前限制](#目前限制) · [更新日誌](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.2.md)
+[English](./README.md) · [快速開始](#快速開始) · [相容性矩陣](#相容性矩陣) · [從舊版 Needle 安全遷移](#從舊版-needle-安全遷移) · [願景](#願景--為什麼我們做這個專案) · [目前限制](#目前限制) · [更新日誌](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.3.md)
 
-> **狀態：** `v0.2.0-alpha.2`（Public Alpha）· MIT 授權 · 執行環境 Node.js `>=20` · 唯讀且無強制 API 金鑰 · 單一主要 Skill（`ariq`）
+> **狀態：** `v0.2.0-alpha.3`（Public Alpha）· MIT 授權 · 執行環境 Node.js `>=20` · 唯讀且無強制 API 金鑰 · 單一主要 Skill（`ariq`）
 
 ```text
 你：    /ariq quick 我想改善表單狀態管理，但不確定哪條路線適合
@@ -60,19 +60,28 @@ ARIQ：  [1] 先執行低成本公開搜尋（不先拋出制式問卷）
 
 ## 快速開始
 
+### 第一次接觸 MCP？先看懂 Skill 與 MCP Server 的差別
+
+如果你從未用過 MCP，ARIQ 只由**兩個小型本機元件**組成，不需要雲端帳號或付費 API：
+
+- **Skill（`skills/ariq/`）** — 寫給 AI 助手的 Markdown 工作流程說明，只有你手動輸入指令時才會啟動（Antigravity / Claude Code 用 `/ariq`，Codex CLI 用 `$ariq`）。
+- **MCP Server（`dist/server.mjs`）** — 透過標準輸入／輸出（stdio）啟動的唯讀本機 Node.js 工具程式，提供預設 **7 個 `ariq_*` 工具**（GitHub 搜尋、釘選 SHA 讀檔、研究交接檢查與純記憶體 `ariq_explore` 筆記本）。
+
+「Skill 已安裝」、「MCP 已註冊」、「本機 runtime 通過 `doctor` 握手」與「真實宿主對話確實遵守手動觸發」是**四個彼此獨立的狀態**。完整定義見 [docs/scoped-installation.md](./docs/scoped-installation.md)。
+
 ### 1. 方式 A — 從 GitHub Release Tarball 安裝（建議快速試用）
 
-從 [`v0.2.0-alpha.2` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.2) 下載 `ariq-0.2.0-alpha.2.tgz` 與 `SHA256SUMS.txt`：
+從 [`v0.2.0-alpha.3` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.3) 下載 `ariq-0.2.0-alpha.3.tgz` 與 `SHA256SUMS.txt`：
 
 ```bash
 # 驗證 SHA-256 雜湊（Linux 請改用 sha256sum -c SHA256SUMS.txt）
 shasum -a 256 -c SHA256SUMS.txt
 
-# 解壓後直接執行（內含已建置之 dist/server.mjs）
-tar -xzf ariq-0.2.0-alpha.2.tgz
+# 解壓後直接執行（內含已建置之 dist/server.mjs 與 dist/config-parsers.mjs）
+tar -xzf ariq-0.2.0-alpha.3.tgz
 cd package
 node scripts/explore.mjs
-# （或安裝進既有 Node.js 專案：npm install ./ariq-0.2.0-alpha.2.tgz）
+# （或安裝進既有 Node.js 專案：npm install ./ariq-0.2.0-alpha.3.tgz）
 ```
 
 ### 2. 方式 B — Clone、安裝並從原始碼建置
@@ -81,7 +90,7 @@ node scripts/explore.mjs
 **選用授權：** 預設匿名可用（`ARIQ_ANONYMOUS=1`）。若需較高 GitHub REST 配額與全文 `ariq_search_code`，請提供唯讀公開範圍的 `ARIQ_GITHUB_TOKEN` 或 `gh auth login`（並移除 `ARIQ_ANONYMOUS=1`）。
 
 ```bash
-git clone --branch v0.2.0-alpha.2 --depth 1 https://github.com/handsomepidian9527/ariq.git
+git clone --branch v0.2.0-alpha.3 --depth 1 https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
 ```
@@ -104,7 +113,31 @@ npm run demo
 
 ## 各宿主安裝說明
 
-### Antigravity
+### 統一作用域管理器（推薦）
+
+`node scripts/cli.mjs ...`（套件安裝後為 `ariq ...`）會一次安裝私有 runtime 副本、單一 `ariq` Skill 與宿主 MCP 設定，並內建 `doctor` 診斷、失敗回滾與所有權保護，**完全不需安裝 Python**。
+
+```bash
+# Antigravity（user scope — 以無損局部編輯合併 ~/.gemini/config/mcp_config.json，保留大整數與其他 MCP）
+node scripts/cli.mjs install   --host antigravity --scope user
+node scripts/cli.mjs doctor    --host antigravity --scope user --host-cli "$(command -v agy)"
+node scripts/cli.mjs update    --host antigravity --scope user
+node scripts/cli.mjs uninstall --host antigravity --scope user
+
+# Codex CLI（project 或 user scope — 內建打包 smol-toml 驗證，零 Python 相依）
+node scripts/cli.mjs install   --host codex --scope project --target /path/to/your-project
+node scripts/cli.mjs doctor    --host codex --scope project --target /path/to/your-project
+
+# Claude Code（project scope — 僅限全新或完全由 ARIQ 管理之 .mcp.json）
+node scripts/cli.mjs install   --host claude --scope project --target /path/to/your-project
+node scripts/cli.mjs doctor    --host claude --scope project --target /path/to/your-project
+```
+
+> 不帶參數執行 `ariq` / `node scripts/cli.mjs` 仍會啟動 stdio MCP 伺服器。既有設定、遭修改檔案、符號連結與非 ARIQ 管理的同名 `ariq` 項目**絕不**覆寫。詳情與各宿主觸發方式見 [docs/scoped-installation.md](./docs/scoped-installation.md)。
+
+### 手動／舊版安裝腳本
+
+#### Antigravity
 
 ```bash
 # 安裝單一手動觸發 `ariq` Skill 到指定專案（.agents/skills/ariq/）
@@ -118,7 +151,7 @@ agy mcp add --env ARIQ_ANONYMOUS=1 ariq "$(command -v node)" "$(pwd)/dist/server
 
 *（亦可驗證並載入完整插件包：`agy plugin validate integrations/antigravity/ariq --strict`。）*
 
-### Claude Code
+#### Claude Code
 
 ```bash
 # 安裝 .claude/skills/ariq/ 並在 .mcp.json 寫入 "ariq" MCP 設定
@@ -132,7 +165,7 @@ npm run install:claude -- --target /path/to/your-project
 node scripts/install.mjs --host claude --scope project --target /path/to/your-project --manual-only
 ```
 
-### Codex CLI
+#### Codex CLI
 
 ```bash
 # 安裝單一手動觸發 `ariq` Skill 到指定專案（.agents/skills/ariq/）
@@ -145,7 +178,7 @@ codex mcp add ariq --env ARIQ_ANONYMOUS=1 -- "$(command -v node)" "$(pwd)/dist/s
 
 *（或參考 [configs/codex-config.toml.example](./configs/codex-config.toml.example) 複製到 `.codex/config.toml` 或 `~/.codex/config.toml`。）*
 
-### 卸載
+#### 卸載（舊版安裝器）
 
 ```bash
 npm run uninstall:agy -- --target /path/to/your-project
@@ -153,7 +186,7 @@ npm run uninstall:claude -- --target /path/to/your-project
 npm run uninstall:codex -- --target /path/to/your-project
 ```
 
-安裝器以 `.ariq-managed.json` 與 `.ariq-install.json` 記錄 SHA-256 所有權，卸載時**僅移除**未修改的 ARIQ 專屬檔案與空的 ARIQ 自建 `.mcp.json`；宿主共用的空父目錄（如 `.agents/skills`、`.claude/skills`）會保留。符號連結、未受管理目錄（含任何其他同名 `ariq` 工具）與使用者自訂 MCP 項目，即使加上 `--force` 也**絕不**覆寫或刪除。
+舊版安裝器以 `.ariq-managed.json` 與 `.ariq-install.json` 記錄 SHA-256 所有權，卸載時**僅移除**未修改的 ARIQ 專屬檔案與空的 ARIQ 自建 `.mcp.json`；宿主共用的空父目錄（如 `.agents/skills`、`.claude/skills`）會保留。符號連結、未受管理目錄（含任何其他同名 `ariq` 工具）與使用者自訂 MCP 項目，即使加上 `--force` 也**絕不**覆寫或刪除。請勿在同一 skill 目錄混用舊版安裝器與 `scripts/cli.mjs`。
 
 ---
 
@@ -235,8 +268,25 @@ npm run uninstall:codex -- --target /path/to/your-project
 - **收據為宿主回報：** `ariq_explore` 本身不抓取網頁，僅忠實記錄宿主回報的觀察與檢查狀態。
 - **URL 保守拒收：** 含 query string、編碼分隔符或疑似密鑰片段的 URL 會被 `ariq_explore` 拒收；必要的含參數連結請留在宿主筆記中。
 - **跨宿主保護非硬性鎖：** 手動觸發仍依賴宿主遵守 skill frontmatter 與規則。
-- **Public Alpha 階段僅提供 GitHub Release tarball 與原始碼安裝（npm 暫緩）：** 請從 `v0.2.0-alpha.2` GitHub Release 下載 `.tgz` 或透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
-- **未驗證宿主：** Codex CLI 與 Claude Code 尚未於 `v0.2.0-alpha.2` 執行活體對話驗證。
+- **Public Alpha 階段僅提供 GitHub Release tarball 與原始碼安裝（npm 暫緩）：** 請從 `v0.2.0-alpha.3` GitHub Release 下載 `.tgz` 或透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
+- **未驗證宿主與平台：** `v0.2.0-alpha.3` 尚未實測 Codex CLI 與 Claude Code 活體對話，亦未驗證 Windows 權限與路徑。
+- **不宣稱已證明優勢或省 Token：** ARIQ **不**宣稱已證明相較原生 AI 節省總 Token 或表現優於原生 AI。
+
+---
+
+## 常見錯誤與排除
+
+| 錯誤／現象 | 原因 | 排除方式 |
+|---|---|---|
+| `Built runtime dist/server.mjs not found` | 從原始碼 clone 後尚未建置 | 先執行 `npm ci && npm run build`（或 `npm run check`）。 |
+| `npm ci` / `vitest` 於舊版 Node 失敗 | Vitest 4 需要 Node `^20.19.0 \|\| ^22.12.0 \|\| >=24.0.0` | 升級 Node（執行 `dist/server.mjs` 本身只需 Node `>=20`）。 |
+| `Existing ... is not ours: preserved` | 既有未受管 Skill、設定檔或其他同名 `ariq` 項目已存在 | 請手動檢視或用原安裝器移除；ARIQ 絕不覆寫使用者檔案。 |
+| `Owned files or registration modified/missing` | 已手動修改過受管的 Skill、runtime 或 MCP 項目 | 還原修改或手動整合移除，避免遺失你的調整。 |
+| Codex project `doctor --host-cli` 回傳 `2` | Codex 對未信任專案會忽略 `.codex/config.toml` | 請在 Codex CLI 內信任該專案，或改用 `--scope user`。 |
+| `Antigravity MCP configuration is user-scoped` | 傳入 `--host antigravity --scope project` | MCP 註冊請明確改用 `--host antigravity --scope user`，或僅用 `npm run install:agy` 安裝專案 Skill。 |
+| GitHub 回傳 `rate_limited` | 匿名 GitHub REST API 配額用盡 | 稍後重試，或提供唯讀公開 Token（`ARIQ_GITHUB_TOKEN` / `gh auth login`，並移除 `ARIQ_ANONYMOUS=1`）。 |
+| 殘留 `.ariq-scoped-manager.lock` | 前次安裝／更新異常中斷或被 `SIGKILL` | 確認無執行中的 `ariq` 程序並檢查目標檔案後，手動移除 lock 檔。 |
+| 直接對解壓 `.tgz` 跑 `node scripts/demo.mjs` 失敗 | `demo.mjs` 引用未隨 `.tgz` 打包的 `@modelcontextprotocol/sdk` | 改執行零相依的 `node scripts/explore.mjs`，或在原始碼 clone 執行 `npm ci` 後再跑 `npm run demo`。 |
 
 ---
 
@@ -253,7 +303,7 @@ ARIQ 想解決三種截然不同的資訊缺口：
 
 ### 已實現功能 vs. 長期願景
 
-| 面向 | 目前已實現（`v0.2.0-alpha.2`） | 長期願景（尚未達成） |
+| 面向 | 目前已實現（`v0.2.0-alpha.3`） | 長期願景（尚未達成） |
 |---|---|---|
 | 探索發現 | 手動 GitHub 搜尋＋宿主輔助 `ariq_explore` 收據 | 主動發現使用者未想到的技術路線 |
 | 低知名度工具 | 無 Star 下限＋跨查詢輪詢合併 | 穩定發掘低 Star 但真正有價值的開源工具 |

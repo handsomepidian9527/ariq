@@ -541,9 +541,10 @@ async function readReceipt(path, managedBy = MANAGED_BY) {
   await assertReceiptNotSymlink(path);
   try {
     const parsed = JSON.parse(await readFile(path, 'utf8'));
-    if (parsed && typeof parsed === 'object' && parsed.hosts && typeof parsed.hosts === 'object') {
+    if (parsed && parsed.managedBy === managedBy && parsed.hosts && typeof parsed.hosts === 'object' && !Array.isArray(parsed.hosts)) {
       return { existed: true, data: parsed };
     }
+    throw new Error('Unrecognized ownership receipt; not overwriting.');
   } catch (err) {
     if (err.code !== 'ENOENT') {
       throw new Error(`Cannot safely read/parse receipt ${path}: ${err.message}`);
@@ -563,6 +564,7 @@ async function writeReceipt(path, receipt) {
 }
 
 async function readJsonConfig(configPath) {
+  await assertReceiptNotSymlink(configPath);
   try {
     const existing = await readFile(configPath, 'utf8');
     const parsed = JSON.parse(existing);
@@ -740,8 +742,38 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
 
   const version = await readAriqVersion();
   const destRoot = skillsTargetDir(opts);
-  const srcRoot = resolve(rootDir, 'skills');
   const receiptPath = receiptPathFor(opts);
+  const legacyReceiptPath = legacyReceiptPathFor(opts);
+  // Refuse symlinked host-owned ancestors below the explicit workspace/home
+  // anchor. Keep OS-level symlinks above that anchor supported.
+  const anchor = resolve(opts.scope === 'user' ? opts.homeDir : opts.targetDir);
+  const assertAncestorsNotSymlink = async (targetPath, includeLeaf = false) => {
+    const relPath = relative(anchor, targetPath);
+    if (relPath.startsWith('..' + sep) || relPath === '..') {
+      throw new Error(`Target path escapes selected installation anchor: ${targetPath}`);
+    }
+    const parts = relPath.split(sep).filter(Boolean);
+    const limit = includeLeaf ? parts.length : Math.max(0, parts.length - 1);
+    let ancestor = anchor;
+    for (let i = 0; i < limit; i++) {
+      ancestor = join(ancestor, parts[i]);
+      try {
+        const st = await lstat(ancestor);
+        if (st.isSymbolicLink() || !st.isDirectory()) {
+          throw new Error(`Refusing symbolic link or non-directory inside installation anchor: ${ancestor}`);
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  };
+  await assertAncestorsNotSymlink(destRoot, true);
+  await assertAncestorsNotSymlink(receiptPath, false);
+  await assertAncestorsNotSymlink(legacyReceiptPath, false);
+  if (opts.host === 'claude') {
+    await assertAncestorsNotSymlink(claudeMcpConfigPath(opts), false);
+  }
+  const srcRoot = resolve(rootDir, 'skills');
   const receiptState = await readReceipt(receiptPath, MANAGED_BY);
   const receipt = receiptState.data;
   const hostReceipt = receipt.hosts[opts.host] ?? null;
@@ -821,6 +853,7 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
               await rm(cfgPath, { force: true });
               io.log(`Removed empty ARIQ-created MCP config: ${cfgPath}`);
             } else {
+              await assertReceiptNotSymlink(cfgPath);
               await writeFile(cfgPath, `${JSON.stringify(cfg.data, null, 2)}\n`, 'utf8');
               io.log(`Removed ARIQ-owned "ariq" MCP entry from ${cfgPath}`);
             }
@@ -1067,7 +1100,8 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
               if (prevNeedleMcp?.createdConfigFile && remainingServers === 0 && remainingTopKeys === 0) {
                 await rm(cfgPath, { force: true });
               } else {
-                await writeFile(cfgPath, `${JSON.stringify(cfg.data, null, 2)}\n`, 'utf8');
+                await assertReceiptNotSymlink(cfgPath);
+              await writeFile(cfgPath, `${JSON.stringify(cfg.data, null, 2)}\n`, 'utf8');
               }
             }
             io.log(`Removed verified legacy Needle "needle" MCP entry from ${cfgPath}.`);
@@ -1144,6 +1178,7 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
       io.log(`[dry-run] write ARIQ-owned "ariq" MCP entry in ${mcpPlan.cfgPath}`);
     } else {
       await mkdir(dirname(mcpPlan.cfgPath), { recursive: true });
+      await assertReceiptNotSymlink(mcpPlan.cfgPath);
       await writeFile(mcpPlan.cfgPath, `${JSON.stringify(nextData, null, 2)}\n`, 'utf8');
       io.log(`Updated MCP config: ${mcpPlan.cfgPath}`);
     }
@@ -1156,10 +1191,12 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
     };
   } else if (opts.host === 'antigravity') {
     const serverPath = resolve(rootDir, 'dist/server.mjs');
+    io.log('Skill-only outcome: this legacy installer did not register or verify Antigravity MCP.');
     io.log(`Next step for Antigravity MCP:\n  agy mcp add --env ARIQ_ANONYMOUS=1 ariq "$(command -v node)" "${serverPath}"`);
     io.log('(Or validate & install plugin bundle: agy plugin validate integrations/antigravity/ariq --strict)');
   } else if (opts.host === 'codex') {
     const serverPath = resolve(rootDir, 'dist/server.mjs');
+    io.log('Skill-only outcome: this legacy installer did not register or verify Codex MCP.');
     io.log(`Next step for Codex MCP:\n  codex mcp add ariq --env ARIQ_ANONYMOUS=1 -- "$(command -v node)" "${serverPath}"`);
     io.log('Or copy configs/codex-config.toml.example into ~/.codex/config.toml (or .codex/config.toml).');
   }

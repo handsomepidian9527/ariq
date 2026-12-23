@@ -69,12 +69,14 @@ Licenses verified from `package-lock.json` (all non-dev direct and transitive pa
   - **MIT**, **ISC**, **BSD-2-Clause** (`json-schema-typed`), **BSD-3-Clause** (`fast-uri`, `qs`).
   - Zero GPL/AGPL/ELv2/SSPL or unknown licenses in runtime dependencies.
 
-## Development Dependencies (Not Bundled into Runtime)
+## Development Dependencies (Build / Test / Bundled CLI Config Parsers)
 
-- `typescript` — Apache-2.0
-- `esbuild` — MIT
-- `vitest` — MIT
-- `@types/node` — MIT
+- `typescript` — Apache-2.0 (not bundled)
+- `esbuild` — MIT (not bundled)
+- `vitest` — MIT (not bundled)
+- `@types/node` — MIT (not bundled)
+- `jsonc-parser` — MIT License (zero transitive deps; bundled into `dist/config-parsers.mjs` for strict JSON duplicate-key checking and lossless surgical edits)
+- `smol-toml` — BSD-3-Clause (zero transitive deps; bundled into `dist/config-parsers.mjs` for TOML config validation with BigInt support)
 
 *(Exact versions and transitive dependency licenses can be audited with `npm ls --all` after installation.)*
 

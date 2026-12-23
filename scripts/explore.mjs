@@ -22,7 +22,7 @@ async function rpc(method,params){
 }
 function emit(o){console.log(JSON.stringify(o));}
 try {
- const init=await rpc('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'ariq-explore-driver',version:'0.2.0-alpha.2'}});
+ const init=await rpc('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'ariq-explore-driver',version:'0.2.0-alpha.3'}});
  child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n');
  const list=await rpc('tools/list',{});
  emit({event:'setup',listed:list.result.tools.map(t=>t.name),runtimeSha256:createHash('sha256').update(readFileSync(server)).digest('hex'),

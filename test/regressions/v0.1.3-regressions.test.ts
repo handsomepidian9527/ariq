@@ -38,6 +38,18 @@ function captureIo() {
 }
 
 describe('ARIQ installer hardening & mode-switching regressions', () => {
+  it('refuses symlinked host-config ancestors below selected anchor on install and uninstall', async () => {
+    const project = await makeTempDir('ariq-parent-sym-');
+    const outside = await makeTempDir('ariq-parent-outside-');
+    await symlink(outside, join(project, '.agents'), 'dir');
+    const opts = {host: 'codex', scope: 'project', targetDir: project};
+    for (const mode of [{}, {uninstall: true}, {force: true}, {dryRun: true}]) {
+      await expect(runInstall({...opts, ...mode}, captureIo().io)).rejects.toThrow(/inside installation anchor/);
+    }
+    expect(existsSync(join(outside, 'skills'))).toBe(false);
+    expect(existsSync(join(outside, '.ariq-install.json'))).toBe(false);
+  });
+
   it('P1-1a: protects a symlinked target skill directory on install, update, and uninstall (even with --force)', async () => {
     const project = await makeTempDir('ariq-p1-sym-root-');
     const outside = await makeTempDir('ariq-p1-outside-root-');
@@ -215,7 +227,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     expect(createHash('sha256').update('x').digest('hex')).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('keeps all manifests synced to 0.2.0-alpha.2', async () => {
+  it('keeps all manifests synced to 0.2.0-alpha.3', async () => {
     const root = resolve(process.cwd());
     for (const rel of [
       'package.json',
@@ -225,7 +237,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
       'integrations/antigravity/ariq/plugin.json',
     ]) {
       const parsed = JSON.parse(await readFile(join(root, rel), 'utf8')) as { version: string; name: string };
-      expect(parsed.version, rel).toBe('0.2.0-alpha.2');
+      expect(parsed.version, rel).toBe('0.2.0-alpha.3');
       expect(parsed.name, rel).toBe('ariq');
     }
   });

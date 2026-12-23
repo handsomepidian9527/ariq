@@ -4,6 +4,29 @@ All notable changes to **ARIQ** (*Adaptive Research, Inquiry & Questioning*) wil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0-alpha.3] - 2026-12-24
+
+Installation reliability and diagnostics release. No experimental research features merged; npm registry publishing remains deferred during Public Alpha.
+
+### Added
+- Scoped installation lifecycle manager (`ariq install|doctor|update|uninstall` / `node scripts/cli.mjs ...`) with ownership manifests, atomic sibling-temp swaps, rollback on handled failures, parent-directory symlink guards, and `ariq --version` (preserving zero-arg stdio MCP ABI).
+- Explicit Antigravity user-scope registration (`--host antigravity --scope user`) with lossless surgical JSON edits via bundled `jsonc-parser@3.3.1` (MIT) and `doctor --host-cli <abs-agy>` effective registry check. Refuses `--scope project` explicitly without silent promotion.
+- Five-stage read-only `doctor` diagnostics separating `skillInstalled`, `mcpRegistered` (including `conflict_or_other_entry` and `invalid_config`), `serverReachable`, `toolsAvailable`, and `hostConversationVerified`, plus `runtimeStatus` (`current` / `outdated` / `modified` / `missing` / `unverified`).
+- Beginner-friendly bilingual README guidance explaining Skill vs. MCP Server, host-specific triggers (`/ariq` vs `$ariq`), supported search sources, unverified environments, and troubleshooting.
+
+### Fixed
+- Replaced Python 3.11+ `tomllib` dependency with bundled zero-transitive-dep `smol-toml@1.9.1` (BSD-3-Clause, `dist/config-parsers.mjs`, `integersAsBigInt: 'asNeeded'`), fixing macOS Python 3.9 / Ubuntu 22.04 Python 3.10 / no-Python environments as well as `0001-01-01` dates and 64-bit integers.
+- Fixed Antigravity `mcp_config.json` precision loss on unrelated large integers (e.g. `9007199254740993`) via raw-slice and scanner-token post-edit verification; rejected duplicate JSON keys at all nesting depths.
+- Fixed strict `hasAriqKey` ownership across Codex, Claude, and Antigravity so existing unmanaged `null`/`false`/`""`/`0`/`[]`/`{}` `ariq` entries are preserved and never taken over or deleted.
+- Fixed `parseAgyMcpListMatch()` to fail closed on duplicate, contradictory, or malformed/incomplete `ariq` rows.
+- Completed legacy `scripts/install.mjs` ancestor symlink checks (`destRoot`, receipts, Claude `.mcp.json`, and pre-write checks) and normalized CRLF line endings in `scripts/bundled-notices.mjs`.
+- Handled corrupt `receipt.json` / `.mcp.json` gracefully in `doctor` and improved missing `dist/server.mjs` error messages.
+
+### Notes
+- No experimental discovery, multi-source, or ranking patches were merged into `v0.2.0-alpha.3`.
+- Known trade-off: `smol-toml` stays on `useLegacyDate: true` for Node 20/22 compatibility (`2026-02-30` rolls over to `2026-03-02` via JS `Date`).
+- Codex CLI live model conversation, Claude Code live model conversation, and Windows remain **not yet verified**. End-to-end token savings remain **not yet proven**.
+
 ## [0.2.0-alpha.2] - 2026-12-23
 
 Bug-fix Public Alpha release superseding `v0.2.0-alpha.1`. No new product features; npm registry publishing remains deferred during Public Alpha.
