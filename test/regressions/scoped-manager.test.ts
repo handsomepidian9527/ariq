@@ -310,6 +310,10 @@ describe('explicit scoped lifecycle',()=>{
   expect(parseAgyMcpListMatch(header+'ariq  stdio  disabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(false);
   expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\nariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(false);
   expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\nariq  stdio  disabled  /other/cmd\n',entry)).toBe(false);
+  expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\nariq  stdio  disabled\n',entry)).toBe(false);
+  expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\nariq\n',entry)).toBe(false);
+  expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\nariq  stdio\n',entry)).toBe(false);
+  expect(parseAgyMcpListMatch(header+'ariq-other  stdio  disabled\nariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(true);
   expect(parseAgyMcpListMatch('No MCP servers configured.\n',entry)).toBe(false);
  });
 });

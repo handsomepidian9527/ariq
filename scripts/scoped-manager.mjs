@@ -123,10 +123,11 @@ export function parseAgyMcpListMatch(stdout, entry) {
   for (const rawLine of stdout.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || /^NAME\s+TYPE\s+STATUS\s+/i.test(line) || /^No MCP servers/i.test(line)) continue;
+    const firstToken = line.split(/\s+/, 1)[0];
+    if (firstToken !== 'ariq') continue;
     const m = line.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/);
-    if (m && m[1] === 'ariq') {
-      ariqRows.push({ type: m[2], status: m[3], command: m[4].trim() });
-    }
+    if (!m) return false;
+    ariqRows.push({ type: m[2], status: m[3], command: m[4].trim() });
   }
   if (ariqRows.length !== 1) return false;
   const row = ariqRows[0];
