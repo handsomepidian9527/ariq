@@ -12,9 +12,9 @@ import { DEPTH_PRESETS } from '../../src/domain/depth.ts';
 import { SKILL_NAMES } from '../../scripts/install.mjs';
 
 describe('ARIQ v0.2.0 Public Alpha release guarantees', () => {
-  it('keeps package, server, plugin manifests, and single skill version-synced to 0.2.0-alpha.1', async () => {
+  it('keeps package, server, plugin manifests, and single skill version-synced to 0.2.0-alpha.2', async () => {
     const root = resolve(process.cwd());
-    const expected = '0.2.0-alpha.1';
+    const expected = '0.2.0-alpha.2';
     const jsonPaths = [
       'package.json',
       'plugin.json',
@@ -99,7 +99,7 @@ describe('ARIQ v0.2.0 Public Alpha release guarantees', () => {
       args: [serverBundle],
       env: { ...process.env, ARIQ_ANONYMOUS: '1', ARIQ_DISABLE_EXPLORE: '1' },
     });
-    const client = new Client({ name: 'ariq-disable-explore-test', version: '0.2.0-alpha.1' });
+    const client = new Client({ name: 'ariq-disable-explore-test', version: '0.2.0-alpha.2' });
     await client.connect(transport);
     try {
       const list = await client.listTools();
@@ -125,7 +125,7 @@ describe('ARIQ v0.2.0 Public Alpha release guarantees', () => {
         args: [serverBundle],
         env: { ...process.env, ARIQ_ANONYMOUS: '1' },
       });
-      const client = new Client({ name: 'ariq-size-test', version: '0.2.0-alpha.1' });
+      const client = new Client({ name: 'ariq-size-test', version: '0.2.0-alpha.2' });
       await client.connect(transport);
       try {
         const list = await client.listTools();

@@ -215,7 +215,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     expect(createHash('sha256').update('x').digest('hex')).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('keeps all manifests synced to 0.2.0-alpha.1', async () => {
+  it('keeps all manifests synced to 0.2.0-alpha.2', async () => {
     const root = resolve(process.cwd());
     for (const rel of [
       'package.json',
@@ -225,7 +225,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
       'integrations/antigravity/ariq/plugin.json',
     ]) {
       const parsed = JSON.parse(await readFile(join(root, rel), 'utf8')) as { version: string; name: string };
-      expect(parsed.version, rel).toBe('0.2.0-alpha.1');
+      expect(parsed.version, rel).toBe('0.2.0-alpha.2');
       expect(parsed.name, rel).toBe('ariq');
     }
   });

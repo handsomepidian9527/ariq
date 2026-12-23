@@ -4,6 +4,34 @@
 
 ---
 
+## [2026-12-23] 發布 ARIQ v0.2.0-alpha.2 準備（本地全套驗證通過，待推送、遠端 CI 與 Release 驗收）
+
+### 摘要
+從已確認 CI 全綠之 `main`（`a84703597711c648aa0cfb37ebf1ea095c587185`，GitHub Actions run `51222771564`）準備正式修復版 Pre-release **`v0.2.0-alpha.2`**。本版不含新產品功能，不發布 npm，不修改舊 `v0.2.0-alpha.1` tag 或既有歷史紀錄。
+
+### 新增與變更
+- **版本同步（`0.2.0-alpha.1` → `0.2.0-alpha.2`）：** `package.json`（並將 `CHANGELOG.md` 加入 `files`）、`package-lock.json`（僅同步根層與 `packages[""]` 版本號，保留已於 Node 20/22 嚴格 `npm ci` 驗證之相依樹）、`plugin.json`、`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`、`integrations/antigravity/ariq/plugin.json`、`src/main.ts`、`skills/ariq/SKILL.md`（已同步至 `integrations/antigravity/ariq/skills/ariq/SKILL.md`）、`scripts/explore.mjs`、`.github/ISSUE_TEMPLATE/bug_report.yml`，以及版本一致性測試（`test/regressions/v0.2.0-public-alpha.test.ts`、`test/regressions/v0.1.3-regressions.test.ts`、`test/regressions/v0.1.4-regressions.test.ts`、`test/infrastructure/mcp-stdio.e2e.test.ts`）。
+- **保留未動邊界：** 舊版 Needle SHA-256 遷移清單與測試（`scripts/legacy-manifests.mjs`、`scripts/install.mjs`、`test/regressions/ariq-migration.test.ts`、`test/regressions/v0.1.3-regressions.test.ts` 之 `LEGACY_VERSION_ORDER`）、既有 `alpha.1` 歷史文件（`docs/RELEASE_NOTES_v0.2.0-alpha.md`、`docs/PRE_PUBLIC_CHECKLIST.md`、`docs/community/issue-drafts/README.md`）。
+- **新增與更新文件：** 新增 `CHANGELOG.md` 與 `docs/RELEASE_NOTES_v0.2.0-alpha.2.md`；更新 `README.md`、`README.zh-TW.md`（新增 GitHub Release tarball 安裝選項、一致化版本與指令）及 `docs/platform-compatibility.md`（明確註記隔離 `agy 1.6.2` ACP 實機走查於 `v0.2.0-alpha.1` 執行）。
+
+### 驗證結果（本機實際執行）
+- **`npm ci`：** `added 145 packages, and audited 146 packages in 1s`，`0 vulnerabilities`。
+- **`npm run check`：** `sync-skills`、`tsc --noEmit`（0 錯誤）、`build`（`dist/server.mjs` `1.4mb`，SHA-256 `3b090b712ad63e030362517e8c15cb0221e857b1293c6a270d3ed951e5faccaf`）、`vitest run`（**27/27 測試檔、189/189 測試通過**）。
+- **同步與授權清單比對：** `diff -ru skills integrations/antigravity/ariq/skills` 無差異；`bundled-notices.mjs` 與 `RUNTIME_NOTICES.txt` 及 plugin 副本無差異。
+- **`npm audit --audit-level=high` / `npm audit --omit=dev`：** 雙皆 **`0 vulnerabilities`**。
+- **`agy plugin validate integrations/antigravity/ariq --strict --json`：** **`findings: []`**（`mcpServers: 1`、`rules: 1`、`skills: 1`）。
+- **`npm run demo` / `npm run demo:explore`：** 雙皆正常退出（exit 0）。
+- **`npm pack --dry-run`：** `ariq-0.2.0-alpha.2.tgz`，共 **54 檔**（`597.7 kB` packed / `3.3 MB` unpacked），含 `CHANGELOG.md`，無測試或私有檔。
+- **相對 Markdown 連結檢查（`README.md`、`README.zh-TW.md`、`CHANGELOG.md`、`docs/RELEASE_NOTES_v0.2.0-alpha.2.md`）：** **32/32 通過（0 損毀）**。
+
+### 已知限制與未驗證項目（於本筆 commit 時）
+- **尚未推送／未驗收：** 遠端 `main` CI、annotated tag `v0.2.0-alpha.2`、GitHub Pre-release 上傳、舊 `v0.2.0-alpha.1` Release 說明置頂警語，以及從公開 Release 重新下載之乾淨環境驗收，皆待下一步執行驗證。
+- **未驗證宿主：** Codex CLI 與 Claude Code 活體對話仍**未驗證**；本版亦未重跑隔離 ACP LLM 走查。
+- **未證明項目：** 相較原生 AI 宿主之端對端 Token 節省仍**未證明**。
+- **npm 暫緩：** `ariq` / `ariq-mcp` 尚未發布至 npmjs.org。
+
+---
+
 ## [2026-12-23] 發布後 CI 根因修復、移除 `npm install` 退路並修正 README Quick Start 順序（PR 驗證與外部模擬中）
 
 ### 摘要

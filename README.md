@@ -7,9 +7,9 @@
 ARIQ is a manually invoked, read-only research companion for developers and AI agents.
 It helps you discover what already exists, what you might have overlooked, and what is actually worth building — formerly developed under the working name **Needle**.
 
-[繁體中文](./README.zh-TW.md) · [Quick Start](#quick-start) · [Compatibility](#compatibility-matrix) · [Migrating from Needle](#migrating-from-needle) · [Vision](#vision--why-we-built-this) · [Limitations](#current-limitations) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.md)
+[繁體中文](./README.zh-TW.md) · [Quick Start](#quick-start) · [Compatibility](#compatibility-matrix) · [Migrating from Needle](#migrating-from-needle) · [Vision](#vision--why-we-built-this) · [Limitations](#current-limitations) · [Changelog](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.2.md)
 
-> **Status:** `v0.2.0-alpha.1` (Public Alpha) · MIT License · Node.js `>=20` runtime · Read-only & zero mandatory API keys · Single primary skill (`ariq`)
+> **Status:** `v0.2.0-alpha.2` (Public Alpha) · MIT License · Node.js `>=20` runtime · Read-only & zero mandatory API keys · Single primary skill (`ariq`)
 
 ```text
 You:    /ariq quick I want to improve form state handling, not sure which approach fits
@@ -61,24 +61,39 @@ Depth modifiers work across all modes (with or without `--`): `quick`, `standard
 
 ## Quick Start
 
-### 1. Clone, install, and build from source
+### 1. Option A — Install from GitHub Release tarball (recommended for quick trial)
+
+Download `ariq-0.2.0-alpha.2.tgz` and `SHA256SUMS.txt` from the [`v0.2.0-alpha.2` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.2):
+
+```bash
+# Verify SHA-256 checksum (Linux: sha256sum -c SHA256SUMS.txt)
+shasum -a 256 -c SHA256SUMS.txt
+
+# Unpack and run directly (includes built dist/server.mjs)
+tar -xzf ariq-0.2.0-alpha.2.tgz
+cd package
+node scripts/explore.mjs
+# (Or install into a Node.js project: npm install ./ariq-0.2.0-alpha.2.tgz)
+```
+
+### 2. Option B — Clone, install, and build from source
 
 **Runtime prerequisites:** Node.js `>=20`. (Development `npm ci` / `npm test` requires Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` for Vitest 4.)
 **Optional auth:** Works unauthenticated (`ARIQ_ANONYMOUS=1`). For higher GitHub REST limits and full-text `ariq_search_code`, provide a read-only public token via `ARIQ_GITHUB_TOKEN` or `gh auth login` (omit `ARIQ_ANONYMOUS=1`).
 
 ```bash
-git clone https://github.com/handsomepidian9527/ariq.git
+git clone --branch v0.2.0-alpha.2 --depth 1 https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
 ```
 
-### 2. Try the offline demos (zero host config, zero network, zero API keys)
+### 3. Try the offline demos (zero host config, zero network, zero API keys)
 
 ```bash
 npm run demo:explore
 ```
 
-This runs the **real local stdio MCP server** (`dist/server.mjs` built in step 1) against a synthetic offline inquiry fixture ([examples/explore-demo.json](./examples/explore-demo.json)) and prints JSONL tool calls showing all 7 default `ariq_*` tools, sourced branching, and follow-up tracking. It does **not** call any model, search the internet, or verify remote URLs.
+This runs the **real local stdio MCP server** (`dist/server.mjs` built in Option B, or bundled in Option A) against a synthetic offline inquiry fixture ([examples/explore-demo.json](./examples/explore-demo.json)) and prints JSONL tool calls showing all 7 default `ariq_*` tools, sourced branching, and follow-up tracking. It does **not** call any model, search the internet, or verify remote URLs.
 
 For the GitHub read-receipt offline fixture:
 
@@ -221,8 +236,8 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 - **Host-reported receipts:** `ariq_explore` never fetches URLs itself; it records what the host claims it observed and inspected.
 - **URL conservatism:** `ariq_explore` rejects URLs containing query strings, encoded delimiters, or secret-like fragments. Keep necessary query-bearing links in the host's own notes.
 - **No automatic cross-host guarantees:** Manual-only enforcement depends on the host respecting skill frontmatter and rules.
-- **Source-only during Public Alpha (npm deferred):** Install from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
-- **Unverified hosts:** Codex CLI and Claude Code live chats have **not** yet been verified on `v0.2.0-alpha.1`.
+- **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.2` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
+- **Unverified hosts:** Codex CLI and Claude Code live chats have **not** yet been verified on `v0.2.0-alpha.2`.
 
 ---
 
@@ -239,7 +254,7 @@ ARIQ is built around three distinct information gaps:
 
 ### What Works Today vs. Long-Term Vision
 
-| Area | Available Today (`v0.2.0-alpha.1`) | Long-Term Vision (Not Yet Achieved) |
+| Area | Available Today (`v0.2.0-alpha.2`) | Long-Term Vision (Not Yet Achieved) |
 |---|---|---|
 | Discovery | Manual GitHub REST search + host-assisted `ariq_explore` receipts | Proactively surfacing technical routes the user never thought to ask about |
 | Low-star tools | No star-count cutoff + round-robin query merging | Reliable discovery of genuinely useful, low-visibility open-source tools |

@@ -1,6 +1,6 @@
 {
   "name": "ariq",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.0-alpha.2",
   "description": "ARIQ (Adaptive Research, Inquiry & Questioning) — manually invoked, read-only research companion (MCP server and skill) for Claude Code, Codex, and Antigravity.",
   "license": "MIT",
   "type": "module",
@@ -38,6 +38,7 @@
     "RUNTIME_NOTICES.txt",
     "SECURITY.md",
     "CONTRIBUTING.md",
+    "CHANGELOG.md",
     "README.md",
     "README.zh-TW.md"
   ],

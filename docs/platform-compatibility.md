@@ -1,6 +1,8 @@
-# Platform Compatibility Matrix (`ARIQ v0.2.0-alpha.1`)
+# Platform Compatibility Matrix (`ARIQ v0.2.0-alpha.2`)
 
 > Policy: Never substitute MCP stdio protocol tests, installer round-trips, or partial tool recognition for full live host verification. Any unverified flow is explicitly marked **Not yet verified**.
+>
+> Note: The isolated live `agy 1.6.2` ACP walkthrough below was executed on `v0.2.0-alpha.1` (`dist/server.mjs` SHA-256 `aee50eaa2a04aceccd16cecc26a7d8ba26f2475d09143477ad109ad99c88092b`). `v0.2.0-alpha.2` is a dependency/CI/docs fix release with identical runtime tool logic; it is re-verified via strict `npm ci`, full unit/stdio E2E tests, `agy plugin validate --strict`, and clean release tarball installation.
 
 ## Summary Matrix
 
@@ -22,4 +24,4 @@
 - **Single-skill layout verified:** Only `skills/ariq/` installed into disposable git workspace (`.agents/skills/ariq/`); AGY dynamically loaded `SKILL.md` and only the mode reference needed (`references/mode-search.md`, `references/depth-and-budgets.md`, `references/evidence-rules.md`).
 - **7 MCP tool schemas discovered** in isolated `ariq-v020-e2e/mcp/ariq/`: `ariq_build_handoff.json`, `ariq_explore.json`, `ariq_inspect_repo.json`, `ariq_list_tree.json`, `ariq_read_file.json`, `ariq_search_code.json`, `ariq_search_repos.json`.
 - **Default `tools/list` size:** `9,000` bytes (7 `ariq_*` tools).
-- **Pending hosts:** Live verification on Codex CLI and Claude Code for `ARIQ v0.2.0-alpha.1` remains tracked in [10-mcp-host-compatibility-matrix.md](./community/issue-drafts/10-mcp-host-compatibility-matrix.md).
+- **Pending hosts:** Live verification on Codex CLI and Claude Code for `ARIQ v0.2.0-alpha.2` remains tracked in [10-mcp-host-compatibility-matrix.md](./community/issue-drafts/10-mcp-host-compatibility-matrix.md).

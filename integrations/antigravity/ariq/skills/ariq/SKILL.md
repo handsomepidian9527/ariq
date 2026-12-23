@@ -11,7 +11,7 @@ disable-model-invocation: true
 license: MIT
 metadata:
   author: ARIQ Contributors
-  version: "0.2.0-alpha.1"
+  version: "0.2.0-alpha.2"
 ---
 
 # ARIQ — Adaptive Research, Inquiry & Questioning

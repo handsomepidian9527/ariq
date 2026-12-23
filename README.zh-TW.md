@@ -6,9 +6,9 @@
 
 ARIQ 是一個專為開發者與 AI 代理設計的**手動觸發、唯讀研究夥伴**，幫你在動手造輪子前先看清已經有哪些工具、可能漏掉了什麼路線，以及真正值得自己打造的部分。本專案原名 **Needle**，現正式更名為 **ARIQ**。
 
-[English](./README.md) · [快速開始](#快速開始) · [相容性矩陣](#相容性矩陣) · [從舊版 Needle 安全遷移](#從舊版-needle-安全遷移) · [願景](#願景--為什麼我們做這個專案) · [目前限制](#目前限制) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.md)
+[English](./README.md) · [快速開始](#快速開始) · [相容性矩陣](#相容性矩陣) · [從舊版 Needle 安全遷移](#從舊版-needle-安全遷移) · [願景](#願景--為什麼我們做這個專案) · [目前限制](#目前限制) · [更新日誌](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.2.md)
 
-> **狀態：** `v0.2.0-alpha.1`（Public Alpha）· MIT 授權 · 執行環境 Node.js `>=20` · 唯讀且無強制 API 金鑰 · 單一主要 Skill（`ariq`）
+> **狀態：** `v0.2.0-alpha.2`（Public Alpha）· MIT 授權 · 執行環境 Node.js `>=20` · 唯讀且無強制 API 金鑰 · 單一主要 Skill（`ariq`）
 
 ```text
 你：    /ariq quick 我想改善表單狀態管理，但不確定哪條路線適合
@@ -60,24 +60,39 @@ ARIQ：  [1] 先執行低成本公開搜尋（不先拋出制式問卷）
 
 ## 快速開始
 
-### 1. Clone、安裝並從原始碼建置
+### 1. 方式 A — 從 GitHub Release Tarball 安裝（建議快速試用）
+
+從 [`v0.2.0-alpha.2` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.2) 下載 `ariq-0.2.0-alpha.2.tgz` 與 `SHA256SUMS.txt`：
+
+```bash
+# 驗證 SHA-256 雜湊（Linux 請改用 sha256sum -c SHA256SUMS.txt）
+shasum -a 256 -c SHA256SUMS.txt
+
+# 解壓後直接執行（內含已建置之 dist/server.mjs）
+tar -xzf ariq-0.2.0-alpha.2.tgz
+cd package
+node scripts/explore.mjs
+# （或安裝進既有 Node.js 專案：npm install ./ariq-0.2.0-alpha.2.tgz）
+```
+
+### 2. 方式 B — Clone、安裝並從原始碼建置
 
 **執行環境：** Node.js `>=20`（開發與測試 `npm ci` / `npm test` 需 Node.js `^20.19.0 || ^22.12.0 || >=24.0.0`）。
 **選用授權：** 預設匿名可用（`ARIQ_ANONYMOUS=1`）。若需較高 GitHub REST 配額與全文 `ariq_search_code`，請提供唯讀公開範圍的 `ARIQ_GITHUB_TOKEN` 或 `gh auth login`（並移除 `ARIQ_ANONYMOUS=1`）。
 
 ```bash
-git clone https://github.com/handsomepidian9527/ariq.git
+git clone --branch v0.2.0-alpha.2 --depth 1 https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
 ```
 
-### 2. 離線體驗（零宿主設定、零連網、零 API 金鑰）
+### 3. 離線體驗（零宿主設定、零連網、零 API 金鑰）
 
 ```bash
 npm run demo:explore
 ```
 
-這會啟動步驟 1 建置完成的**真實本機 stdio MCP 伺服器**（`dist/server.mjs`），以合成離線測試資料（[examples/explore-demo.json](./examples/explore-demo.json)）印出包含預設 **7 個 `ariq_*` 工具**、分支提問與後續追蹤的 JSONL 過程。**不會**呼叫模型、連網或驗證外部網址。
+這會啟動方式 B 建置完成（或方式 A 內附）的**真實本機 stdio MCP 伺服器**（`dist/server.mjs`），以合成離線測試資料（[examples/explore-demo.json](./examples/explore-demo.json)）印出包含預設 **7 個 `ariq_*` 工具**、分支提問與後續追蹤的 JSONL 過程。**不會**呼叫模型、連網或驗證外部網址。
 
 若要查看 GitHub Read Receipt 離線範例：
 
@@ -220,8 +235,8 @@ npm run uninstall:codex -- --target /path/to/your-project
 - **收據為宿主回報：** `ariq_explore` 本身不抓取網頁，僅忠實記錄宿主回報的觀察與檢查狀態。
 - **URL 保守拒收：** 含 query string、編碼分隔符或疑似密鑰片段的 URL 會被 `ariq_explore` 拒收；必要的含參數連結請留在宿主筆記中。
 - **跨宿主保護非硬性鎖：** 手動觸發仍依賴宿主遵守 skill frontmatter 與規則。
-- **Public Alpha 階段僅提供原始碼安裝（npm 暫緩）：** 請透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
-- **未驗證宿主：** Codex CLI 與 Claude Code 尚未於 `v0.2.0-alpha.1` 執行活體對話驗證。
+- **Public Alpha 階段僅提供 GitHub Release tarball 與原始碼安裝（npm 暫緩）：** 請從 `v0.2.0-alpha.2` GitHub Release 下載 `.tgz` 或透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
+- **未驗證宿主：** Codex CLI 與 Claude Code 尚未於 `v0.2.0-alpha.2` 執行活體對話驗證。
 
 ---
 
@@ -238,7 +253,7 @@ ARIQ 想解決三種截然不同的資訊缺口：
 
 ### 已實現功能 vs. 長期願景
 
-| 面向 | 目前已實現（`v0.2.0-alpha.1`） | 長期願景（尚未達成） |
+| 面向 | 目前已實現（`v0.2.0-alpha.2`） | 長期願景（尚未達成） |
 |---|---|---|
 | 探索發現 | 手動 GitHub 搜尋＋宿主輔助 `ariq_explore` 收據 | 主動發現使用者未想到的技術路線 |
 | 低知名度工具 | 無 Star 下限＋跨查詢輪詢合併 | 穩定發掘低 Star 但真正有價值的開源工具 |
