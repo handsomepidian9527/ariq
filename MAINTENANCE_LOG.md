@@ -4,6 +4,38 @@
 
 ---
 
+## [2026-12-23] 獨立審查 Friday 交付包並準備 `fix/installation-reliability`（本地分支完成且驗證，未合併、未推送、未升版、未發布）
+
+### 摘要
+以公開 `main`（`941dbc165b6354895d39442e54fb0f7a49acaefb`，`v0.2.0-alpha.2`）為基準，驗證 Friday 交付包 `SHA256SUMS`（`132/132` OK，0 不符／遺漏／未列），建立獨立分支 `fix/installation-reliability` 優先整合 `INSTALLATION_FIX.patch`，修正多項缺陷、移除 Python 3.11+ 相依、補齊 Antigravity user-scope 安全註冊與 `agy` doctor 檢查，並升級雙語新手文件。另三份 patch 僅於隔離暫存 worktree 審查測試，未混入本分支。
+
+### 新增與變更（Commit 1–4）
+- **`3f55b32`：** 套用 `INSTALLATION_FIX.patch` 並修正 `docs/scoped-installation.md` 第 28 行 trailing whitespace（`28/28` 檔、`202/202` 測試通過）。
+- **`2afaa0b`：** 新增零相依 fail-closed 純 Node.js TOML 1.0 解析器 `scripts/toml-parse.mjs`（加入 `package.json` `files`），取代 `scripts/scoped-manager.mjs` 內 `python3` `tomllib` 呼叫；強化 `receipt.json` / `.mcp.json` 損毀容錯、`dist/server.mjs` 缺檔提示、`doctor` `runtimeStatus` 診斷（`current`/`outdated`/`modified`/`missing`/`unverified`）、`scripts/cli.mjs` `--version`、以及 `scripts/install.mjs` 完整祖先目錄 symlink 防護（涵蓋 `destRoot`、receipt、legacy receipt、Claude `.mcp.json` 與寫入前檢查）；新增 `test/regressions/toml-parse.test.ts`（含對 Python `tomllib` 差分測試）與 scoped-manager 邊界測試（`29/29` 檔、`253/253` 測試通過）。
+- **`1ece0d1`：** 新增 `--host antigravity --scope user` 明示註冊（局部合併 `~/.gemini/config/mcp_config.json`，保留既有與後續新增之其他伺服器與頂層鍵）、明確拒絕 `--host antigravity --scope project`（不靜默升格全域），以及 `doctor --host antigravity --scope user --host-cli <abs-agy>`（讀取 `agy mcp list` 驗證註冊）；補齊 3 組測試（`29/29` 檔、`256/256` 測試通過）。
+- **`8f2fa83`：** 重寫 `docs/scoped-installation.md` 並更新 `README.md`、`README.zh-TW.md`，補上 MCP 新手說明（Skill vs MCP Server）、各宿主觸發方式、支援搜尋來源、未驗證項目與常見錯誤排除表；不宣稱省 Token 或優於原生 AI（相對連結 `34/34` 通過）。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` / `agy 1.6.3` 實際執行）
+- **`npm ci` / `npm run check`：** `29/29` 測試檔、**`256/256` 測試通過**（基準 `189` 項未刪減，淨增 `67` 項）；`tsc --noEmit` 0 錯誤。
+- **同步／授權／稽核／Lint：** `diff -ru skills integrations/antigravity/ariq/skills` 無差異；`RUNTIME_NOTICES.txt` 與 `bundled-notices.mjs` 及 plugin 副本無差異；`npm audit` 與 `npm audit --omit=dev` 雙皆 `0 vulnerabilities`；`agy plugin validate integrations/antigravity/ariq --strict --json` **`findings: []`**；`git diff --check 941dbc1..HEAD` 0 錯誤；隱私與機密掃描 `0` 命中。
+- **隔離 tarball 生命週期（免 `npm install`）：** Antigravity user scope（安裝 → `agy mcp list` 驗證 `stdio enabled` → `doctor` 含/不含 `--host-cli` → 竄改 Skill → 刪除 config → 過期 runtime → 更新 → 卸載零殘留）與 Codex project scope（`PATH=/nonexistent-no-python` 無 Python 驗證安裝／診斷／卸載零殘留）全數通過；`npm install` 匯入 `.tgz` 後 `./node_modules/.bin/ariq --version` 回傳 `0.2.0-alpha.2`。
+- **隔離 `agy 1.6.3 acp` 真實對話驗證（`--app-data-dir ariq-alpha3-review-e2e --include-default-customizations=false`，真實 `~/.gemini/config/mcp_config.json` SHA-256 未變動）：**
+  - 7 份 `ariq_*.json` schema 皆於隔離 `mcp/ariq_ariq/` 被發現。
+  - 一般對話不誤觸發：`end_turn`（`4,157 ms`、`0` 工具呼叫）。
+  - 明示 `/ariq search quick lightweight zero-dependency TypeScript TOML parser`：`end_turn`（`42,068 ms`、`13` 工具呼叫，載入 `SKILL.md`＋`mode-search.md`＋`depth-and-budgets.md`＋`evidence-rules.md`，執行真實 `ariq_search_repos`＋網頁搜尋，誠實標示 `Incomplete (quick mode)`）。
+- **另三份 patch 隔離 worktree 獨立審查（已清除暫存 worktree，未混入本分支）：**
+  - `MULTISOURCE_PROTOTYPE.patch`：`29/29` 檔、`229/229` 通過；`crates toml` HTTP 200 回傳 3 筆 metadata（已包不可信邊界）；重現 `C++`/`C#`/`node.js`/`3D` 遭保守 regex 阻擋（`gltf` 通過）。
+  - `ADAPTIVE_DISCOVERY.patch`：`28/28` 檔、`190/190` Vitest + `30/30` `controller.test.mjs` 通過；`fork.ndjson` 重播與 skill 同步通過。
+  - `DISCOVERY_RANKING_EXPERIMENT.patch`：`29/29` 檔、`194/194` 通過（預設關閉，旗標 `ARIQ_EXPERIMENT_DIVERSIFY=1`）。
+
+### 已知限制與未驗證項目
+- **未合併／未推送／未升版／未發布：** 停於本地 `fix/installation-reliability`，`main` 維持 `941dbc165b6354895d39442e54fb0f7a49acaefb`，`package.json` 維持 `0.2.0-alpha.2`，未關閉 Issues `#1`–`#10`，待本人與 Jarvis 最終複查。
+- **未驗證宿主／平台：** 本機無 `codex` 與 `claude` CLI，其活體對話仍**未驗證**；Windows 權限／路徑與 POSIX ACL／xattrs 亦**未驗證**。
+- **TOML 1.0 vs 1.1：** `scripts/toml-parse.mjs` 嚴格採 TOML 1.0（拒絕 inline table 尾隨逗號），較 Python 3.15 `tomllib`（TOML 1.1）更保守 fail-closed。
+- **不宣稱未實測數據：** 尚未證明相較原生 AI 節省端對端總 Token 或整體優於原生 AI。
+
+---
+
 ## [2026-12-23] 發布 ARIQ v0.2.0-alpha.2 準備（本地全套驗證通過，待推送、遠端 CI 與 Release 驗收）
 
 ### 摘要
