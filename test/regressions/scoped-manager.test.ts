@@ -12,7 +12,8 @@ function opts(host='codex'){
 afterEach(()=>{for(const p of roots.splice(0))fs.rmSync(p,{recursive:true,force:true})});
 describe('explicit scoped lifecycle',()=>{
  it('refuses missing host/scope, contradictory scope/target, ambiguous flag, and unsupported host',()=>{
-  for(const args of [['install'],['install','--host','codex'],['install','--scope','project'],['install','--host','antigravity','--scope','project'],['install','--host','codex','--scope','user','--target','p'],['install','--host','claude','--scope','user'],['install','--host','codex','--scope','project','--force']])expect(()=>parseManage(args)).toThrow();
+  for(const args of [['install'],['install','--host','codex'],['install','--scope','project'],['install','--host','antigravity','--scope','project'],['install','--host','codex','--scope','user','--target','p'],['install','--host','claude','--scope','user'],['install','--host','codex','--scope','project','--force'],['install','--host','unknown','--scope','project']])expect(()=>parseManage(args)).toThrow();
+  expect(()=>parseManage(['install','--host','antigravity','--scope','project'])).toThrow(/will not silently promote to user scope/);
  });
  it('distinguishes an unmanaged Skill-only installation from registered and connected MCP',async()=>{
   const o=opts(),dest=path.join(o.root,'.agents','skills','ariq');fs.mkdirSync(dest,{recursive:true});fs.writeFileSync(path.join(dest,'SKILL.md'),'old');
@@ -113,5 +114,83 @@ describe('explicit scoped lifecycle',()=>{
    await manage({...o,action:'uninstall'});
    expect(fs.readdirSync(o.root)).toEqual([]);
   }finally{process.env.PATH=origPath;}
+ });
+ it('supports Antigravity user-scope full lifecycle with zero residue on clean home',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-user-'));roots.push(root);
+  const installed=await manage({action:'install',host:'antigravity',scope:'user',root});
+  expect(installed.ok).toBe(true);
+  expect(installed.status).toBe('local_ready_host_unverified');
+  expect(installed.hostConversationVerified).toBe('not_tested');
+  expect(fs.existsSync(path.join(root,'.gemini','config','skills','ariq','SKILL.md'))).toBe(true);
+  const cfg=JSON.parse(fs.readFileSync(path.join(root,'.gemini','config','mcp_config.json'),'utf8'));
+  expect(cfg.mcpServers.ariq.env).toEqual({ARIQ_ANONYMOUS:'1'});
+
+  const agyPath=(process.env.PATH||'').split(path.delimiter).map(d=>path.join(d,'agy')).find(p=>fs.existsSync(p));
+  if(agyPath){
+   const origHome=process.env.HOME;
+   const doc=await manage({action:'doctor',host:'antigravity',scope:'user',root,hostCli:agyPath});
+   expect(doc.ok).toBe(true);
+   expect(doc.effectiveHostView).toBe('verified');
+   expect(doc.mcpRegistered).toBe('verified_effective_host_view');
+   expect(doc.hostConversationVerified).toBe('not_tested');
+   expect(process.env.HOME).toBe(origHome);
+  }
+
+  await manage({action:'update',host:'antigravity',scope:'user',root});
+  await manage({action:'uninstall',host:'antigravity',scope:'user',root});
+  expect(fs.readdirSync(root)).toEqual([]);
+ });
+ it('surgically merges Antigravity mcp_config.json preserving pre-existing and later servers',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-merge-'));roots.push(root);
+  const cfgPath=path.join(root,'.gemini','config','mcp_config.json');
+  fs.mkdirSync(path.dirname(cfgPath),{recursive:true});
+  const initial={customFlag:true,mcpServers:{other:{command:'echo',args:['hi']}}};
+  fs.writeFileSync(cfgPath,JSON.stringify(initial,null,2)+'\n',{mode:0o640});
+
+  await manage({action:'install',host:'antigravity',scope:'user',root});
+  const mid=JSON.parse(fs.readFileSync(cfgPath,'utf8'));
+  expect(mid.customFlag).toBe(true);
+  expect(mid.mcpServers.other).toEqual(initial.mcpServers.other);
+  expect(mid.mcpServers.ariq).toBeDefined();
+
+  // Simulate user adding another server after ARIQ was installed.
+  mid.mcpServers.later={command:'cat',args:[]};
+  fs.writeFileSync(cfgPath,JSON.stringify(mid,null,2)+'\n',{mode:0o640});
+
+  await manage({action:'update',host:'antigravity',scope:'user',root});
+  await manage({action:'uninstall',host:'antigravity',scope:'user',root});
+  const finalCfg=JSON.parse(fs.readFileSync(cfgPath,'utf8'));
+  expect(finalCfg).toEqual({customFlag:true,mcpServers:{other:{command:'echo',args:['hi']},later:{command:'cat',args:[]}}});
+  expect(fs.statSync(cfgPath).mode&0o777).toBe(0o640);
+ });
+ it('refuses unmanaged or modified Antigravity ariq entry, symlinked config dirs, and rolls back cleanly',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-guard-'));roots.push(root);
+  const cfgPath=path.join(root,'.gemini','config','mcp_config.json');
+  fs.mkdirSync(path.dirname(cfgPath),{recursive:true});
+  const foreign={mcpServers:{ariq:{command:'other-ariq',args:[]}}};
+  fs.writeFileSync(cfgPath,JSON.stringify(foreign,null,2)+'\n');
+  await expect(manage({action:'install',host:'antigravity',scope:'user',root})).rejects.toThrow(/not ours/);
+  expect(JSON.parse(fs.readFileSync(cfgPath,'utf8'))).toEqual(foreign);
+
+  // Clean existing and test rollback restores pre-existing server bytes.
+  const unrelated=JSON.stringify({mcpServers:{keep:{command:'ok',args:[]}}},null,2)+'\n';
+  fs.writeFileSync(cfgPath,unrelated);
+  await expect(manage({action:'install',host:'antigravity',scope:'user',root},{afterWrite:()=>{throw Error('boom')}})).rejects.toThrow(/rolled back/);
+  expect(fs.readFileSync(cfgPath,'utf8')).toBe(unrelated);
+
+  // Test modified ariq entry rejected on update/uninstall.
+  await manage({action:'install',host:'antigravity',scope:'user',root});
+  const edited=JSON.parse(fs.readFileSync(cfgPath,'utf8'));
+  edited.mcpServers.ariq.env.EXTRA='1';
+  fs.writeFileSync(cfgPath,JSON.stringify(edited,null,2)+'\n');
+  await expect(manage({action:'update',host:'antigravity',scope:'user',root})).rejects.toThrow(/modified/);
+  await expect(manage({action:'uninstall',host:'antigravity',scope:'user',root})).rejects.toThrow(/modified/);
+
+  // Test symlinked .gemini directory rejected.
+  const symRoot=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-sym-'));roots.push(symRoot);
+  const outside=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-out-'));roots.push(outside);
+  fs.symlinkSync(outside,path.join(symRoot,'.gemini'),'dir');
+  await expect(manage({action:'install',host:'antigravity',scope:'user',root:symRoot})).rejects.toThrow(/symbolic link|non-directory/);
+  expect(fs.readdirSync(outside)).toEqual([]);
  });
 });

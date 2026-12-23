@@ -14,16 +14,26 @@ const body = (s) => ({ bytes: Buffer.from(s), mode: 0o600 });
 const BEGIN = '# BEGIN ARIQ scoped manager v1';
 const END = '# END ARIQ scoped manager v1';
 
+const SUPPORTED_HOSTS = ['codex', 'claude', 'antigravity'];
+
 function bad(m) {
   throw Error(m);
 }
 
-function sameEntry(a, b) {
-  if (!a || !b || Object.keys(a).sort().join(',') !== 'args,command,env') return false;
+function sameEntry(a, b, allowDisabledFalse = false) {
+  if (!a || !b || typeof a !== 'object' || Array.isArray(a)) return false;
+  const keys = Object.keys(a).sort();
+  if (allowDisabledFalse && Object.hasOwn(a, 'disabled')) {
+    if (a.disabled !== false) return false;
+    if (keys.join(',') !== 'args,command,disabled,env') return false;
+  } else if (keys.join(',') !== 'args,command,env') {
+    return false;
+  }
   return (
     a.command === b.command &&
     JSON.stringify(a.args) === JSON.stringify(b.args) &&
-    a.env?.ARIQ_ANONYMOUS === '1' &&
+    isPlainObject(a.env) &&
+    a.env.ARIQ_ANONYMOUS === '1' &&
     Object.keys(a.env).length === 1
   );
 }
@@ -85,16 +95,39 @@ function stripOwned(text, expected) {
   return text.slice(0, a) + text.slice(end);
 }
 
-const layout = (host, root) => ({
-  dir: path.join(root, '.ariq-local', host),
-  skill: path.join(root, host === 'claude' ? '.claude' : '.agents', 'skills', 'ariq'),
-  config: path.join(root, ...(host === 'codex' ? ['.codex', 'config.toml'] : ['.mcp.json'])),
-});
+function layout(host, root) {
+  if (host === 'antigravity') {
+    return {
+      dir: path.join(root, '.ariq-local', 'antigravity'),
+      skill: path.join(root, '.gemini', 'config', 'skills', 'ariq'),
+      config: path.join(root, '.gemini', 'config', 'mcp_config.json'),
+    };
+  }
+  return {
+    dir: path.join(root, '.ariq-local', host),
+    skill: path.join(root, host === 'claude' ? '.claude' : '.agents', 'skills', 'ariq'),
+    config: path.join(root, ...(host === 'codex' ? ['.codex', 'config.toml'] : ['.mcp.json'])),
+  };
+}
+
+function parseAgyMcpListMatch(stdout, entry) {
+  const expectedCmd = `${entry.command} ${entry.args[0]}`;
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || /^NAME\s+TYPE\s+STATUS\s+/i.test(line) || /^No MCP servers/i.test(line)) continue;
+    const m = line.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/);
+    if (m && m[1] === 'ariq' && m[2] === 'stdio' && m[3] === 'enabled' && m[4].trim() === expectedCmd) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const help =
-  'ariq install|update|uninstall|doctor --host codex|claude --scope project|user [--target PROJECT] [doctor: --host-cli /absolute/path/to/codex]\n' +
-  'Claude managed registration: project-only, new or wholly-owned .mcp.json.\n' +
+  'ariq install|update|uninstall|doctor --host codex|claude|antigravity --scope project|user [--target PROJECT] [doctor: --host-cli /absolute/path/to/codex|agy]\n' +
   'Codex managed registration: project or user scope, pure-Node TOML validation (no Python required).\n' +
+  'Claude managed registration: project-only, new or wholly-owned .mcp.json.\n' +
+  'Antigravity managed registration: user-only (~/.gemini/config/mcp_config.json, surgical merge preserving other servers).\n' +
   'Unqualified ariq remains the stdio MCP server; use --version for package version.';
 
 export function parseManage(args) {
@@ -109,11 +142,16 @@ export function parseManage(args) {
     }
     opts[k] = v;
   }
-  if (!['codex', 'claude'].includes(opts['--host']) || !['project', 'user'].includes(opts['--scope'])) {
+  if (!SUPPORTED_HOSTS.includes(opts['--host']) || !['project', 'user'].includes(opts['--scope'])) {
     bad(help);
   }
   if (opts['--host'] === 'claude' && opts['--scope'] === 'user') {
     bad('Claude user auto-registration not implemented; no changes. Choose project scope explicitly or use manual setup.');
+  }
+  if (opts['--host'] === 'antigravity' && opts['--scope'] === 'project') {
+    bad(
+      'Antigravity MCP configuration is user-scoped (~/.gemini/config/mcp_config.json); project-scoped MCP auto-registration is not supported and will not silently promote to user scope. Use --host antigravity --scope user explicitly, or install project skills only via "npm run install:agy".',
+    );
   }
   if (opts['--scope'] === 'user' && opts['--target']) bad('--target is project-only');
   if (
@@ -125,8 +163,10 @@ export function parseManage(args) {
     bad('Non-default CODEX_HOME is not managed; no changes');
   }
   const hostCli = opts['--host-cli'];
-  if (hostCli && (action !== 'doctor' || opts['--host'] !== 'codex' || !path.isAbsolute(hostCli))) {
-    bad('Only doctor --host codex accepts an explicit absolute --host-cli');
+  if (hostCli) {
+    if (action !== 'doctor' || !['codex', 'antigravity'].includes(opts['--host']) || !path.isAbsolute(hostCli)) {
+      bad('Only doctor --host codex|antigravity accepts an explicit absolute --host-cli');
+    }
   }
   return {
     action,
@@ -147,13 +187,19 @@ function classifyRuntime(stamp, rt, shippedBytes) {
 }
 
 export async function manage({ action, host, scope, root, hostCli }, hooks = {}) {
-  if (!['codex', 'claude'].includes(host) || !['project', 'user'].includes(scope) || (scope === 'user' && host !== 'codex')) {
+  if (
+    !SUPPORTED_HOSTS.includes(host) ||
+    !['project', 'user'].includes(scope) ||
+    (scope === 'user' && host === 'claude') ||
+    (scope === 'project' && host === 'antigravity')
+  ) {
     bad(help);
   }
   const { dir, skill, config } = layout(host, root);
   const runtime = path.join(dir, 'server.mjs');
   const receipt = path.join(dir, 'receipt.json');
   for (const p of [dir, skill]) inside(root, p, 'dir');
+  inside(root, config, 'file');
 
   const cs = snapshot(root, config);
   const rs = snapshot(root, receipt);
@@ -201,6 +247,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
 
   const expectedBlock = block(entry);
   let remaining = text;
+  let parsedJson = null;
   let oldEntry = null;
   let configState = 'missing';
   let configInvalid = textInvalid;
@@ -220,30 +267,31 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
         configInvalid = true;
       }
     } else if (cs) {
-      let json;
       try {
-        json = JSON.parse(text);
-        if (!isPlainObject(json) || (json.mcpServers !== undefined && !isPlainObject(json.mcpServers))) {
+        parsedJson = JSON.parse(text);
+        if (!isPlainObject(parsedJson) || (parsedJson.mcpServers !== undefined && !isPlainObject(parsedJson.mcpServers))) {
           throw new SyntaxError('Expected object with optional mcpServers object');
         }
-        oldEntry = Object.hasOwn(json?.mcpServers ?? {}, 'ariq') ? json.mcpServers.ariq : null;
+        oldEntry = Object.hasOwn(parsedJson?.mcpServers ?? {}, 'ariq') ? parsedJson.mcpServers.ariq : null;
       } catch (err) {
         if (action !== 'doctor') bad(`Invalid JSON config (${err.message}); preserved`);
         configInvalid = true;
       }
-      if (!configInvalid && stamp && action !== 'doctor' && hash(cs.bytes) !== stamp.configHash) {
+      if (!configInvalid && host === 'claude' && stamp && action !== 'doctor' && hash(cs.bytes) !== stamp.configHash) {
         bad('Claude config edited; preserved. Use manual reconciliation.');
       }
     }
   }
 
+  const allowDisabledFalse = host === 'antigravity';
   const expectedRef = stamp?.node ? { command: stamp.node, args: [runtime], env: { ARIQ_ANONYMOUS: '1' } } : entry;
   if (configInvalid) {
     configState = 'invalid_config';
   } else if (oldEntry) {
-    configState = sameEntry(oldEntry, entry) || sameEntry(oldEntry, expectedRef)
-      ? 'configured_matching_scope'
-      : 'configured_other';
+    configState =
+      sameEntry(oldEntry, entry, allowDisabledFalse) || sameEntry(oldEntry, expectedRef, allowDisabledFalse)
+        ? 'configured_matching_scope'
+        : 'configured_other';
   }
 
   const presentHashes = Object.fromEntries([...installed].map(([rel, p]) => [rel, hash(snapshot(root, p).bytes)]));
@@ -291,29 +339,46 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
       }
     }
     if (hostCli) {
-      if (host !== 'codex' || !path.isAbsolute(hostCli)) bad('Explicit absolute Codex CLI required');
-      const r = spawnSync(hostCli, ['mcp', 'get', 'ariq', '--json'], {
-        cwd: root,
-        encoding: 'utf8',
-        timeout: 8000,
-        maxBuffer: 128 * 1024,
-      });
-      status.effectiveHostView = 'not_verified';
-      if (r.status === 0) {
-        let v;
-        try {
-          v = JSON.parse(r.stdout);
-        } catch {
-          // Do not leak raw host stdout in diagnostics.
+      if (!['codex', 'antigravity'].includes(host) || !path.isAbsolute(hostCli)) {
+        bad('Explicit absolute Codex or Antigravity CLI required');
+      }
+      if (host === 'codex') {
+        const r = spawnSync(hostCli, ['mcp', 'get', 'ariq', '--json'], {
+          cwd: root,
+          encoding: 'utf8',
+          timeout: 8000,
+          maxBuffer: 128 * 1024,
+        });
+        status.effectiveHostView = 'not_verified';
+        if (r.status === 0) {
+          let v;
+          try {
+            v = JSON.parse(r.stdout);
+          } catch {
+            // Do not leak raw host stdout in diagnostics.
+          }
+          const t = v?.transport;
+          if (
+            v?.enabled === true &&
+            t?.type === 'stdio' &&
+            sameEntry({ command: t.command, args: t.args, env: t.env }, entry) &&
+            !(t.env_vars?.length) &&
+            !t.cwd
+          ) {
+            status.effectiveHostView = 'verified';
+            status.mcpRegistered = 'verified_effective_host_view';
+          }
         }
-        const t = v?.transport;
-        if (
-          v?.enabled === true &&
-          t?.type === 'stdio' &&
-          sameEntry({ command: t.command, args: t.args, env: t.env }, entry) &&
-          !(t.env_vars?.length) &&
-          !t.cwd
-        ) {
+      } else {
+        const r = spawnSync(hostCli, ['mcp', 'list'], {
+          cwd: root,
+          env: { PATH: process.env.PATH, HOME: root },
+          encoding: 'utf8',
+          timeout: 8000,
+          maxBuffer: 128 * 1024,
+        });
+        status.effectiveHostView = 'not_verified';
+        if (r.status === 0 && parseAgyMcpListMatch(r.stdout || '', entry)) {
           status.effectiveHostView = 'verified';
           status.mcpRegistered = 'verified_effective_host_view';
         }
@@ -353,7 +418,9 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   } else {
     if (!runtimeOwned || !skillOk || !oldEntry) bad('Owned files or registration modified/missing; preserved');
     const expectedOld = { command: stamp.node, args: [runtime], env: { ARIQ_ANONYMOUS: '1' } };
-    if (!sameEntry(oldEntry, expectedOld)) bad('Effective scoped entry modified; preserved');
+    if (!sameEntry(oldEntry, expectedOld, allowDisabledFalse)) {
+      bad('Effective scoped entry modified; preserved');
+    }
   }
 
   const txn = new Transaction(root);
@@ -368,13 +435,46 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   }
   const bundle = remove ? null : shippedBytes;
   txn.plan(runtime, remove ? null : body(bundle), rt);
-  const jsonText = JSON.stringify({ mcpServers: { ariq: entry } }, null, 2) + '\n';
-  const nextConfig = host === 'codex' ? (remove ? remaining : remaining + expectedBlock) : remove ? '' : jsonText;
-  if (host === 'codex' && (!remove ? !sameEntry(tomlEntry(nextConfig), entry) : tomlEntry(nextConfig) !== null)) {
-    bad('Planned TOML entry not equivalent; preserved');
-  }
+
   const configCreated = stamp ? stamp.configCreated : !cs;
-  txn.plan(config, remove && configCreated && nextConfig === '' ? null : { bytes: Buffer.from(nextConfig), mode: cs?.mode ?? 0o600 }, cs);
+  let nextConfig = '';
+  let deleteConfig = false;
+  let newConfigHash;
+
+  if (host === 'codex') {
+    nextConfig = remove ? remaining : remaining + expectedBlock;
+    if (!remove ? !sameEntry(tomlEntry(nextConfig), entry) : tomlEntry(nextConfig) !== null) {
+      bad('Planned TOML entry not equivalent; preserved');
+    }
+    deleteConfig = remove && configCreated && nextConfig === '';
+    newConfigHash = hash(expectedBlock);
+  } else if (host === 'claude') {
+    const jsonText = JSON.stringify({ mcpServers: { ariq: entry } }, null, 2) + '\n';
+    nextConfig = remove ? '' : jsonText;
+    deleteConfig = remove && configCreated && nextConfig === '';
+    newConfigHash = hash(jsonText);
+  } else {
+    // Antigravity user-scope: surgical merge preserving all unrelated keys & servers.
+    const nextDoc = parsedJson ? structuredClone(parsedJson) : {};
+    const nextServers = isPlainObject(nextDoc.mcpServers) ? { ...nextDoc.mcpServers } : {};
+    if (remove) {
+      delete nextServers.ariq;
+      nextDoc.mcpServers = nextServers;
+      const otherTopKeys = Object.keys(nextDoc).filter((k) => k !== 'mcpServers');
+      if (configCreated && Object.keys(nextServers).length === 0 && otherTopKeys.length === 0) {
+        deleteConfig = true;
+      } else {
+        nextConfig = JSON.stringify(nextDoc, null, 2) + '\n';
+      }
+    } else {
+      nextServers.ariq = entry;
+      nextDoc.mcpServers = nextServers;
+      nextConfig = JSON.stringify(nextDoc, null, 2) + '\n';
+    }
+    newConfigHash = hash(JSON.stringify(entry));
+  }
+
+  txn.plan(config, deleteConfig ? null : { bytes: Buffer.from(nextConfig), mode: cs?.mode ?? 0o600 }, cs);
 
   const allowedDirs = new Set();
   for (const p of [...txn.ops.map((o) => o.p), receipt]) {
@@ -398,7 +498,8 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
     node: process.execPath,
     files: newFiles,
     runtimeHash: remove ? null : hash(bundle),
-    configHash: hash(host === 'codex' ? expectedBlock : jsonText),
+    configHash: newConfigHash,
+    ...(host === 'antigravity' ? { entryHash: hash(JSON.stringify(entry)) } : {}),
     configCreated,
   };
   txn.plan(receipt, remove ? null : body(JSON.stringify(newStamp) + '\n'), rs);
