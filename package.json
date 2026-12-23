@@ -44,7 +44,7 @@
     "scripts/cli.mjs",
     "scripts/scoped-manager.mjs",
     "scripts/scoped-files.mjs",
-    "scripts/toml-parse.mjs",
+    "dist/config-parsers.mjs",
     "scripts/probe-runtime.mjs",
     "docs/scoped-installation.md"
   ],
@@ -94,6 +94,8 @@
   "devDependencies": {
     "@types/node": "^22.15.0",
     "esbuild": "^0.28.0",
+    "jsonc-parser": "^3.3.1",
+    "smol-toml": "^1.9.1",
     "typescript": "^5.8.3",
     "vitest": "^4.1.12"
   }

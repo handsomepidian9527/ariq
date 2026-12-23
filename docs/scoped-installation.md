@@ -7,7 +7,7 @@ With no arguments, `ariq` still starts the standard stdio MCP server so existing
 ## Prerequisites
 
 - **Node.js `>=20`** for running ARIQ, installing, diagnosing, and uninstalling.
-- **No Python required.** Codex `config.toml` validation uses a built-in, zero-dependency, fail-closed pure-Node.js TOML 1.0 parser (`scripts/toml-parse.mjs`).
+- **No Python required.** Configuration validation uses mature, zero-transitive-dependency libraries bundled into `dist/config-parsers.mjs`: `smol-toml` (BSD-3-Clause, TOML 1.0/1.1 with BigInt precision and `0001-01-01` date support) and `jsonc-parser` (MIT, strict duplicate-key detection and lossless surgical JSON edits preserving unrelated large integers).
 - Development tests (`npm ci && npm test`) require Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` (Vitest 4).
 
 ## Supported Host / Scope Matrix
@@ -54,7 +54,7 @@ Ordinary conversation (for example, casually mentioning a tool or asking a gener
 `doctor` is read-only and zero-network by default. It never executes an arbitrary command read from host config — it only probes the verified, unmodified ARIQ bundle recorded in its receipt.
 
 1. **`skillInstalled`:** `verified` (hashes match receipt), `present_unverified` (modified/unowned), or `absent`.
-2. **`mcpRegistered`:** `declared_not_host_verified` (matching entry exists in the selected config file), `verified_effective_host_view` (confirmed via explicit `--host-cli`), `missing_in_selected_scope`, or `invalid_config`.
+2. **`mcpRegistered`:** `declared_not_host_verified` (matching entry exists in the selected config file), `verified_effective_host_view` (confirmed via explicit `--host-cli`), `conflict_or_other_entry` (an existing unmanaged `ariq` key such as `null`, `false`, `""`, `[]`, or another command is present and preserved), `missing_in_selected_scope`, or `invalid_config` (syntax error, non-UTF-8, or duplicate JSON keys).
 3. **`serverReachable`:** `verified` when the installed ARIQ bundle responds cleanly to stdio `initialize`.
 4. **`toolsAvailable`:** `verified` when `tools/list` exposes all 7 default `ariq_*` tools and an offline `ariq_explore` plan smoke call succeeds with zero network requests.
 5. **`hostConversationVerified`:** Always `not_tested` by `doctor`. Confirming real model behavior requires an actual chat session (one explicit `/ariq` or `$ariq` invocation and one ordinary casual prompt confirming zero `ariq_*` calls).

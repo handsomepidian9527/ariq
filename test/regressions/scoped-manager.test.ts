@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 // @ts-expect-error JS CLI
-import { manage,parseManage } from '../../scripts/scoped-manager.mjs';
+import { manage,parseManage,parseAgyMcpListMatch } from '../../scripts/scoped-manager.mjs';
 const roots:string[]=[];
 function opts(host='codex'){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-managed-test-'));roots.push(root);
@@ -192,5 +192,124 @@ describe('explicit scoped lifecycle',()=>{
   fs.symlinkSync(outside,path.join(symRoot,'.gemini'),'dir');
   await expect(manage({action:'install',host:'antigravity',scope:'user',root:symRoot})).rejects.toThrow(/symbolic link|non-directory/);
   expect(fs.readdirSync(outside)).toEqual([]);
+ });
+ it('P1-1: preserves unrelated large integers beyond MAX_SAFE_INTEGER losslessly in Antigravity mcp_config.json',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-lossless-'));roots.push(root);
+  const cfgPath=path.join(root,'.gemini','config','mcp_config.json');
+  fs.mkdirSync(path.dirname(cfgPath),{recursive:true});
+  const initial='{"accountId":9007199254740993,\n "mcpServers":{"other":{"command":"foo","id":9007199254740995}}}\n';
+  fs.writeFileSync(cfgPath,initial,{mode:0o640});
+
+  const inst=await manage({action:'install',host:'antigravity',scope:'user',root});
+  expect(inst.ok).toBe(true);
+  const afterInstall=fs.readFileSync(cfgPath,'utf8');
+  expect(afterInstall).toContain('9007199254740993');
+  expect(afterInstall).not.toContain('9007199254740992');
+  expect(afterInstall).toContain('9007199254740995');
+  expect(JSON.parse(afterInstall).mcpServers.other.command).toBe('foo');
+
+  const doc=await manage({action:'doctor',host:'antigravity',scope:'user',root});
+  expect(doc.ok).toBe(true);
+
+  await manage({action:'update',host:'antigravity',scope:'user',root});
+  const afterUpdate=fs.readFileSync(cfgPath,'utf8');
+  expect(afterUpdate).toContain('9007199254740993');
+  expect(afterUpdate).not.toContain('9007199254740992');
+  expect(afterUpdate).toContain('9007199254740995');
+
+  await manage({action:'uninstall',host:'antigravity',scope:'user',root});
+  const afterUninstall=fs.readFileSync(cfgPath,'utf8');
+  expect(afterUninstall).toContain('9007199254740993');
+  expect(afterUninstall).not.toContain('9007199254740992');
+  expect(afterUninstall).toContain('9007199254740995');
+  expect(afterUninstall).not.toContain('"ariq"');
+  expect(JSON.parse(afterUninstall).mcpServers.other.command).toBe('foo');
+  expect(fs.statSync(cfgPath).mode&0o777).toBe(0o640);
+ });
+ it('P1-1: preserves accountId when mcpServers did not exist initially and removes added mcpServers on uninstall',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-nomcp-'));roots.push(root);
+  const cfgPath=path.join(root,'.gemini','config','mcp_config.json');
+  fs.mkdirSync(path.dirname(cfgPath),{recursive:true});
+  fs.writeFileSync(cfgPath,'{"accountId":9007199254740993}\n');
+
+  await manage({action:'install',host:'antigravity',scope:'user',root});
+  expect(fs.readFileSync(cfgPath,'utf8')).toContain('9007199254740993');
+  await manage({action:'uninstall',host:'antigravity',scope:'user',root});
+  const end=fs.readFileSync(cfgPath,'utf8');
+  expect(end).toContain('9007199254740993');
+  expect(end).not.toContain('mcpServers');
+ });
+ it('P1-1: rejects duplicate JSON keys in Antigravity and Claude configs without mutation',async()=>{
+  const cases=[
+   '{"accountId":1,"accountId":2,"mcpServers":{}}',
+   '{"mcpServers":{},"mcpServers":{"other":{"command":"x"}}}',
+   '{"mcpServers":{"ariq":{"command":"a"},"ariq":{"command":"b"}}}',
+  ];
+  for(const raw of cases){
+   const rootA=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-dup-agy-'));roots.push(rootA);
+   const pA=path.join(rootA,'.gemini','config','mcp_config.json');
+   fs.mkdirSync(path.dirname(pA),{recursive:true});fs.writeFileSync(pA,raw);
+   const dA=await manage({action:'doctor',host:'antigravity',scope:'user',root:rootA});
+   expect(dA.ok).toBe(false);expect(dA.scopeConfig).toBe('invalid_config');expect(dA.mcpRegistered).toBe('invalid_config');
+   await expect(manage({action:'install',host:'antigravity',scope:'user',root:rootA})).rejects.toThrow(/Duplicate JSON key/);
+   expect(fs.readFileSync(pA,'utf8')).toBe(raw);
+
+   const rootC=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-dup-claude-'));roots.push(rootC);
+   const pC=path.join(rootC,'.mcp.json');fs.writeFileSync(pC,raw);
+   const dC=await manage({action:'doctor',host:'claude',scope:'project',root:rootC});
+   expect(dC.ok).toBe(false);expect(dC.scopeConfig).toBe('invalid_config');
+   await expect(manage({action:'install',host:'claude',scope:'project',root:rootC})).rejects.toThrow(/Duplicate JSON key/);
+   expect(fs.readFileSync(pC,'utf8')).toBe(raw);
+  }
+ });
+ it('P1-2: refuses to take over or erase existing null/falsy/invalid ariq keys across Antigravity, Claude, and Codex',async()=>{
+  const jsonVals=['null','false','""','0','[]','{}'];
+  for(const val of jsonVals){
+   const raw=`{"mcpServers":{"ariq":${val},"foo":{"command":"foo"}}}\n`;
+   const rootA=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-p12-agy-'));roots.push(rootA);
+   const pA=path.join(rootA,'.gemini','config','mcp_config.json');
+   fs.mkdirSync(path.dirname(pA),{recursive:true});fs.writeFileSync(pA,raw);
+   const dA=await manage({action:'doctor',host:'antigravity',scope:'user',root:rootA});
+   expect(dA.ok).toBe(false);expect(dA.scopeConfig).toBe('configured_other');expect(dA.mcpRegistered).toBe('conflict_or_other_entry');expect(dA.serverReachable).toBe('not_probed');
+   await expect(manage({action:'install',host:'antigravity',scope:'user',root:rootA})).rejects.toThrow(/not ours/);
+   expect(fs.readFileSync(pA,'utf8')).toBe(raw);
+
+   const rootC=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-p12-claude-'));roots.push(rootC);
+   const pC=path.join(rootC,'.mcp.json');fs.writeFileSync(pC,raw);
+   const dC=await manage({action:'doctor',host:'claude',scope:'project',root:rootC});
+   expect(dC.ok).toBe(false);expect(dC.scopeConfig).toBe('configured_other');expect(dC.mcpRegistered).toBe('conflict_or_other_entry');
+   await expect(manage({action:'install',host:'claude',scope:'project',root:rootC})).rejects.toThrow(/not ours/);
+   expect(fs.readFileSync(pC,'utf8')).toBe(raw);
+  }
+
+  for(const val of ['false','""','0','[]','{}']){
+   const raw=`[mcp_servers]\nariq = ${val}\n`;
+   const rootX=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-p12-codex-'));roots.push(rootX);
+   const pX=path.join(rootX,'.codex','config.toml');
+   fs.mkdirSync(path.dirname(pX),{recursive:true});fs.writeFileSync(pX,raw);
+   const dX=await manage({action:'doctor',host:'codex',scope:'project',root:rootX});
+   expect(dX.ok).toBe(false);expect(dX.scopeConfig).toBe('configured_other');expect(dX.mcpRegistered).toBe('conflict_or_other_entry');
+   await expect(manage({action:'install',host:'codex',scope:'project',root:rootX})).rejects.toThrow(/not ours/);
+   expect(fs.readFileSync(pX,'utf8')).toBe(raw);
+  }
+
+  // Also ensure corrupting an installed managed ariq entry to null blocks update/uninstall.
+  const rootM=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-p12-managed-'));roots.push(rootM);
+  const pM=path.join(rootM,'.gemini','config','mcp_config.json');
+  await manage({action:'install',host:'antigravity',scope:'user',root:rootM});
+  fs.writeFileSync(pM,'{"mcpServers":{"ariq":null}}\n');
+  await expect(manage({action:'update',host:'antigravity',scope:'user',root:rootM})).rejects.toThrow(/modified/);
+  await expect(manage({action:'uninstall',host:'antigravity',scope:'user',root:rootM})).rejects.toThrow(/modified/);
+  expect(fs.readFileSync(pM,'utf8')).toBe('{"mcpServers":{"ariq":null}}\n');
+ });
+ it('P2-2: parseAgyMcpListMatch rejects duplicate or contradictory ariq rows',()=>{
+  const entry={command:'/usr/bin/node',args:['/tmp/ariq/server.mjs']};
+  const header='NAME  TYPE   STATUS   COMMAND/URL\n';
+  expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(true);
+  expect(parseAgyMcpListMatch(header+'other stdio enabled /bin/echo hi\nariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(true);
+  expect(parseAgyMcpListMatch(header+'ariq  stdio  disabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(false);
+  expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\nariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(false);
+  expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\nariq  stdio  disabled  /other/cmd\n',entry)).toBe(false);
+  expect(parseAgyMcpListMatch('No MCP servers configured.\n',entry)).toBe(false);
  });
 });

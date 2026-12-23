@@ -118,13 +118,13 @@ npm run demo
 `node scripts/cli.mjs ...`（套件安裝後為 `ariq ...`）會一次安裝私有 runtime 副本、單一 `ariq` Skill 與宿主 MCP 設定，並內建 `doctor` 診斷、失敗回滾與所有權保護，**完全不需安裝 Python**。
 
 ```bash
-# Antigravity（user scope — 以局部合併方式寫入 ~/.gemini/config/mcp_config.json，保留其他 MCP）
+# Antigravity（user scope — 以無損局部編輯合併 ~/.gemini/config/mcp_config.json，保留大整數與其他 MCP）
 node scripts/cli.mjs install   --host antigravity --scope user
 node scripts/cli.mjs doctor    --host antigravity --scope user --host-cli "$(command -v agy)"
 node scripts/cli.mjs update    --host antigravity --scope user
 node scripts/cli.mjs uninstall --host antigravity --scope user
 
-# Codex CLI（project 或 user scope — 內建純 Node.js TOML 驗證，零 Python 相依）
+# Codex CLI（project 或 user scope — 內建打包 smol-toml 驗證，零 Python 相依）
 node scripts/cli.mjs install   --host codex --scope project --target /path/to/your-project
 node scripts/cli.mjs doctor    --host codex --scope project --target /path/to/your-project
 

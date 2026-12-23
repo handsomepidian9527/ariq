@@ -119,13 +119,13 @@ npm run demo
 The scoped manager (`node scripts/cli.mjs ...`, or `ariq ...` when installed as a package bin) installs a private runtime copy, the single `ariq` skill, and the host MCP config together, verifies the stdio handshake with `doctor`, supports atomic rollback on handled failures, and requires **no Python**.
 
 ```bash
-# Antigravity (user scope — surgically merges mcpServers.ariq in ~/.gemini/config/mcp_config.json)
+# Antigravity (user scope — lossless surgical merge of mcpServers.ariq in ~/.gemini/config/mcp_config.json)
 node scripts/cli.mjs install --host antigravity --scope user
 node scripts/cli.mjs doctor  --host antigravity --scope user --host-cli "$(command -v agy)"
 node scripts/cli.mjs update  --host antigravity --scope user
 node scripts/cli.mjs uninstall --host antigravity --scope user
 
-# Codex CLI (project or user scope — pure-Node TOML validation, zero Python required)
+# Codex CLI (project or user scope — bundled smol-toml validation, zero Python required)
 node scripts/cli.mjs install --host codex --scope project --target /path/to/your-project
 node scripts/cli.mjs doctor  --host codex --scope project --target /path/to/your-project
 
