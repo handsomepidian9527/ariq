@@ -64,4 +64,54 @@ describe('explicit scoped lifecycle',()=>{
   await manage({...o,action:'uninstall'});expect(fs.existsSync(cfg)).toBe(false);fs.writeFileSync(cfg,'{"mcpServers":{"other":{}}}');
   await expect(manage({...o,action:'install'})).rejects.toThrow(/not ours/);expect(fs.readFileSync(cfg,'utf8')).toBe('{"mcpServers":{"other":{}}}');
  });
+ it('refuses parent-directory symlinks inside scope anchor on install, update, uninstall, and doctor',async()=>{
+  for(const rel of ['.agents','.codex','.ariq-local']){
+   const o=opts();const outside=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-outside-'));roots.push(outside);
+   fs.symlinkSync(outside,path.join(o.root,rel),'dir');
+   for(const action of ['install','update','uninstall','doctor']){
+    await expect(manage({...o,action})).rejects.toThrow(/symbolic link|non-directory/);
+   }
+   expect(fs.readdirSync(outside)).toEqual([]);
+  }
+ });
+ it('handles corrupt receipt.json and corrupt .mcp.json cleanly without crashing or overwriting',async()=>{
+  const o=opts('claude');await manage({...o,action:'install'});
+  const receipt=path.join(o.root,'.ariq-local','claude','receipt.json');
+  fs.writeFileSync(receipt,'{broken-json');
+  const d1=await manage({...o,action:'doctor'});
+  expect(d1.ok).toBe(false);expect(d1.receiptStatus).toBe('corrupt');expect(d1.serverReachable).toBe('not_probed');
+  await expect(manage({...o,action:'update'})).rejects.toThrow(/Unrecognized receipt/);
+  expect(fs.readFileSync(receipt,'utf8')).toBe('{broken-json');
+
+  const o2=opts('claude');const cfg=path.join(o2.root,'.mcp.json');
+  fs.writeFileSync(cfg,'{not-json');
+  const d2=await manage({...o2,action:'doctor'});
+  expect(d2.ok).toBe(false);expect(d2.scopeConfig).toBe('invalid_config');expect(d2.mcpRegistered).toBe('invalid_config');
+  await expect(manage({...o2,action:'install'})).rejects.toThrow(/Invalid JSON config/);
+  expect(fs.readFileSync(cfg,'utf8')).toBe('{not-json');
+ });
+ it('reports outdated runtime accurately in doctor and skips probing it',async()=>{
+  const o=opts();await manage({...o,action:'install'});
+  const rt=path.join(o.root,'.ariq-local','codex','server.mjs');
+  const receipt=path.join(o.root,'.ariq-local','codex','receipt.json');
+  const older=Buffer.from('// simulated older owned bundle\n');
+  fs.writeFileSync(rt,older);
+  const stamp=JSON.parse(fs.readFileSync(receipt,'utf8'));
+  const crypto=await import('node:crypto');
+  stamp.runtimeHash=crypto.createHash('sha256').update(older).digest('hex');
+  fs.writeFileSync(receipt,JSON.stringify(stamp)+'\n');
+  const d=await manage({...o,action:'doctor'});
+  expect(d.ok).toBe(false);expect(d.runtimeStatus).toBe('outdated');expect(d.serverReachable).toBe('not_probed');
+ });
+ it('runs full Codex lifecycle with python3 absent from PATH',async()=>{
+  const o=opts();const origPath=process.env.PATH;
+  process.env.PATH='/nonexistent-empty-bin';
+  try{
+   const installed=await manage({...o,action:'install'});expect(installed.ok).toBe(true);expect(installed.runtimeStatus).toBe('current');
+   const doc=await manage({...o,action:'doctor'});expect(doc.ok).toBe(true);
+   await manage({...o,action:'update'});
+   await manage({...o,action:'uninstall'});
+   expect(fs.readdirSync(o.root)).toEqual([]);
+  }finally{process.env.PATH=origPath;}
+ });
 });

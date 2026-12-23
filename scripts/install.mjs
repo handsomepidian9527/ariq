@@ -742,27 +742,38 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
 
   const version = await readAriqVersion();
   const destRoot = skillsTargetDir(opts);
+  const receiptPath = receiptPathFor(opts);
+  const legacyReceiptPath = legacyReceiptPathFor(opts);
   // Refuse symlinked host-owned ancestors below the explicit workspace/home
   // anchor. Keep OS-level symlinks above that anchor supported.
   const anchor = resolve(opts.scope === 'user' ? opts.homeDir : opts.targetDir);
-  const relRoot = relative(anchor, destRoot);
-  if (relRoot.startsWith('..' + sep) || relRoot === '..') {
-    throw new Error('Skill root escapes selected installation anchor');
-  }
-  let ancestor = anchor;
-  for (const segment of relRoot.split(sep).filter(Boolean)) {
-    ancestor = join(ancestor, segment);
-    try {
-      const st = await lstat(ancestor);
-      if (st.isSymbolicLink() || !st.isDirectory()) {
-        throw new Error(`Refusing symbolic link or non-directory inside installation anchor: ${ancestor}`);
-      }
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+  const assertAncestorsNotSymlink = async (targetPath, includeLeaf = false) => {
+    const relPath = relative(anchor, targetPath);
+    if (relPath.startsWith('..' + sep) || relPath === '..') {
+      throw new Error(`Target path escapes selected installation anchor: ${targetPath}`);
     }
+    const parts = relPath.split(sep).filter(Boolean);
+    const limit = includeLeaf ? parts.length : Math.max(0, parts.length - 1);
+    let ancestor = anchor;
+    for (let i = 0; i < limit; i++) {
+      ancestor = join(ancestor, parts[i]);
+      try {
+        const st = await lstat(ancestor);
+        if (st.isSymbolicLink() || !st.isDirectory()) {
+          throw new Error(`Refusing symbolic link or non-directory inside installation anchor: ${ancestor}`);
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  };
+  await assertAncestorsNotSymlink(destRoot, true);
+  await assertAncestorsNotSymlink(receiptPath, false);
+  await assertAncestorsNotSymlink(legacyReceiptPath, false);
+  if (opts.host === 'claude') {
+    await assertAncestorsNotSymlink(claudeMcpConfigPath(opts), false);
   }
   const srcRoot = resolve(rootDir, 'skills');
-  const receiptPath = receiptPathFor(opts);
   const receiptState = await readReceipt(receiptPath, MANAGED_BY);
   const receipt = receiptState.data;
   const hostReceipt = receipt.hosts[opts.host] ?? null;
@@ -842,6 +853,7 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
               await rm(cfgPath, { force: true });
               io.log(`Removed empty ARIQ-created MCP config: ${cfgPath}`);
             } else {
+              await assertReceiptNotSymlink(cfgPath);
               await writeFile(cfgPath, `${JSON.stringify(cfg.data, null, 2)}\n`, 'utf8');
               io.log(`Removed ARIQ-owned "ariq" MCP entry from ${cfgPath}`);
             }
@@ -1088,7 +1100,8 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
               if (prevNeedleMcp?.createdConfigFile && remainingServers === 0 && remainingTopKeys === 0) {
                 await rm(cfgPath, { force: true });
               } else {
-                await writeFile(cfgPath, `${JSON.stringify(cfg.data, null, 2)}\n`, 'utf8');
+                await assertReceiptNotSymlink(cfgPath);
+              await writeFile(cfgPath, `${JSON.stringify(cfg.data, null, 2)}\n`, 'utf8');
               }
             }
             io.log(`Removed verified legacy Needle "needle" MCP entry from ${cfgPath}.`);
@@ -1165,6 +1178,7 @@ export async function runInstall(rawOpts, io = { log: console.log, error: consol
       io.log(`[dry-run] write ARIQ-owned "ariq" MCP entry in ${mcpPlan.cfgPath}`);
     } else {
       await mkdir(dirname(mcpPlan.cfgPath), { recursive: true });
+      await assertReceiptNotSymlink(mcpPlan.cfgPath);
       await writeFile(mcpPlan.cfgPath, `${JSON.stringify(nextData, null, 2)}\n`, 'utf8');
       io.log(`Updated MCP config: ${mcpPlan.cfgPath}`);
     }

@@ -44,6 +44,7 @@
     "scripts/cli.mjs",
     "scripts/scoped-manager.mjs",
     "scripts/scoped-files.mjs",
+    "scripts/toml-parse.mjs",
     "scripts/probe-runtime.mjs",
     "docs/scoped-installation.md"
   ],
