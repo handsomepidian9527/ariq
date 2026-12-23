@@ -4,6 +4,28 @@
 
 ---
 
+## [2026-12-24] 發布 ARIQ v0.2.0-alpha.3 準備與最後 P3 修正（本地驗證全通過，待 PR、CI、合併與公開下載驗收）
+
+### 摘要
+Jarvis 完成第二輪 Linux Node.js `24.24.0` + Codex CLI `0.172.0-alpha.2` 獨立驗收（Conditional GO），本輪先完成最後一項 P3 修正（`19c564b`），再於 `fix/installation-reliability` 準備升版 **`0.2.0-alpha.3`**。未混入其他三份實驗 patch，不發布 npm，不關閉任何 Issue。
+
+### 新增與變更
+- **P3 修正（`19c564b`）：** `scripts/scoped-manager.mjs` 之 `parseAgyMcpListMatch()` 將任何首欄為 `ariq` 但格式不完整／無法解析之列（例如 `ariq stdio disabled`）一律 fail-closed 回傳 `false`；於 `test/regressions/scoped-manager.test.ts` 補齊 4 組回歸斷言。
+- **版本同步（`0.2.0-alpha.2` → `0.2.0-alpha.3`）：** `package.json`（保留 `dist/config-parsers.mjs` 於 `files`）、`package-lock.json`（僅同步根層與 `packages[""]` 版本號）、`plugin.json`、`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`、`integrations/antigravity/ariq/plugin.json`、`src/main.ts`、`skills/ariq/SKILL.md`（同步至 `integrations/antigravity/ariq/skills/ariq/SKILL.md`）、`scripts/explore.mjs`、`.github/ISSUE_TEMPLATE/bug_report.yml` 及 4 份版本一致性測試檔。保留舊版 Needle `0.2.0-alpha.1` 遷移清單與歷史文件未動。
+- **文件更新：** 更新 `CHANGELOG.md`、新增 `docs/RELEASE_NOTES_v0.2.0-alpha.3.md`、更新 `README.md` / `README.zh-TW.md` 與 `docs/platform-compatibility.md`（如實區分 Antigravity 活體、Codex CLI registry/lifecycle、Claude Code 與 Windows 狀態）。
+
+### 驗證結果（本機實際執行）
+- **`npm ci` / `npm run check`：** `29/29` 測試檔、**`264/264` 測試通過**；`tsc --noEmit` 0 錯誤；`dist/server.mjs`（SHA-256 `666f8da6c2873ffae23e349e3ba4087f74a0bd5e770c5cc0b8059c7fc84552f5`）、`dist/config-parsers.mjs`（`78.0kb`，SHA-256 `eeb1d4ac864d7e3ea27bd695dc5e0aaeeec73d89a315f9ed8fbec5cfea0d320e`）。
+- **同步／授權／稽核／Lint／隱私：** `skills/` 同步無差異；`RUNTIME_NOTICES.txt` 與 `bundled-notices.mjs` 及 plugin 副本無差異；`npm audit` / `npm audit --omit=dev` 雙皆 `0 vulnerabilities`；`agy plugin validate integrations/antigravity/ariq --strict --json` `findings: []`；`git diff --check 941dbc1..HEAD` 0 錯誤；隱私掃描 `0` 命中。
+- **`npm pack --dry-run`：** `ariq-0.2.0-alpha.3.tgz`，**60 檔**（`631.2 kB` packed / `3.4 MB` unpacked），確認含 `dist/config-parsers.mjs` 與 `dist/server.mjs`。
+- **相對 Markdown 連結：** `35/35` 通過（0 損毀）。
+
+### 待執行與未驗證項目（於本筆 commit 時）
+- 遠端 PR Node 20 / 22 CI、合併 `main`、最終 `main` CI、tag / GitHub Pre-release 發布、公開下載驗收（含隔離 AGY 活體測試）與 Issue #10 留言皆待下一步執行驗證。
+- Codex CLI 活體模型對話、Claude Code 活體模型對話與 Windows 仍**未驗證**；端對端 Token 節省仍**未證明**。
+
+---
+
 ## [2026-12-23] 修正 Jarvis 獨立複查問題（P1-1、P1-2、P2-1、P2-2）於 `fix/installation-reliability`（本地分支完成且驗證，未合併、未推送、未升版、未發布）
 
 ### 摘要

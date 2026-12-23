@@ -7,9 +7,9 @@
 ARIQ is a manually invoked, read-only research companion for developers and AI agents.
 It helps you discover what already exists, what you might have overlooked, and what is actually worth building — formerly developed under the working name **Needle**.
 
-[繁體中文](./README.zh-TW.md) · [Quick Start](#quick-start) · [Compatibility](#compatibility-matrix) · [Migrating from Needle](#migrating-from-needle) · [Vision](#vision--why-we-built-this) · [Limitations](#current-limitations) · [Changelog](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.2.md)
+[繁體中文](./README.zh-TW.md) · [Quick Start](#quick-start) · [Compatibility](#compatibility-matrix) · [Migrating from Needle](#migrating-from-needle) · [Vision](#vision--why-we-built-this) · [Limitations](#current-limitations) · [Changelog](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.3.md)
 
-> **Status:** `v0.2.0-alpha.2` (Public Alpha) · MIT License · Node.js `>=20` runtime · Read-only & zero mandatory API keys · Single primary skill (`ariq`)
+> **Status:** `v0.2.0-alpha.3` (Public Alpha) · MIT License · Node.js `>=20` runtime · Read-only & zero mandatory API keys · Single primary skill (`ariq`)
 
 ```text
 You:    /ariq quick I want to improve form state handling, not sure which approach fits
@@ -72,17 +72,17 @@ A Skill being installed, an MCP server being registered, the local runtime respo
 
 ### 1. Option A — Install from GitHub Release tarball (recommended for quick trial)
 
-Download `ariq-0.2.0-alpha.2.tgz` and `SHA256SUMS.txt` from the [`v0.2.0-alpha.2` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.2):
+Download `ariq-0.2.0-alpha.3.tgz` and `SHA256SUMS.txt` from the [`v0.2.0-alpha.3` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.3):
 
 ```bash
 # Verify SHA-256 checksum (Linux: sha256sum -c SHA256SUMS.txt)
 shasum -a 256 -c SHA256SUMS.txt
 
-# Unpack and run directly (includes built dist/server.mjs)
-tar -xzf ariq-0.2.0-alpha.2.tgz
+# Unpack and run directly (includes built dist/server.mjs and dist/config-parsers.mjs)
+tar -xzf ariq-0.2.0-alpha.3.tgz
 cd package
 node scripts/explore.mjs
-# (Or install into a Node.js project: npm install ./ariq-0.2.0-alpha.2.tgz)
+# (Or install into a Node.js project: npm install ./ariq-0.2.0-alpha.3.tgz)
 ```
 
 ### 2. Option B — Clone, install, and build from source
@@ -91,7 +91,7 @@ node scripts/explore.mjs
 **Optional auth:** Works unauthenticated (`ARIQ_ANONYMOUS=1`). For higher GitHub REST limits and full-text `ariq_search_code`, provide a read-only public token via `ARIQ_GITHUB_TOKEN` or `gh auth login` (omit `ARIQ_ANONYMOUS=1`).
 
 ```bash
-git clone --branch v0.2.0-alpha.2 --depth 1 https://github.com/handsomepidian9527/ariq.git
+git clone --branch v0.2.0-alpha.3 --depth 1 https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
 ```
@@ -114,7 +114,7 @@ npm run demo
 
 ## Installation by Host
 
-### Unified Scoped Manager (Recommended on This Branch)
+### Unified Scoped Manager (Recommended)
 
 The scoped manager (`node scripts/cli.mjs ...`, or `ariq ...` when installed as a package bin) installs a private runtime copy, the single `ariq` skill, and the host MCP config together, verifies the stdio handshake with `doctor`, supports atomic rollback on handled failures, and requires **no Python**.
 
@@ -269,8 +269,8 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 - **Host-reported receipts:** `ariq_explore` never fetches URLs itself; it records what the host claims it observed and inspected.
 - **URL conservatism:** `ariq_explore` rejects URLs containing query strings, encoded delimiters, or secret-like fragments. Keep necessary query-bearing links in the host's own notes.
 - **No automatic cross-host guarantees:** Manual-only enforcement depends on the host respecting skill frontmatter and rules.
-- **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.2` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
-- **Unverified hosts & platforms:** Codex CLI and Claude Code live chats, and Windows permissions/paths, have **not** yet been verified on this branch.
+- **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.3` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
+- **Unverified hosts & platforms:** Codex CLI live model chats, Claude Code live chats, and Windows permissions/paths have **not** yet been verified on `v0.2.0-alpha.3`.
 - **No proven advantage or token savings:** ARIQ does **not** claim to save total billed tokens or outperform native AI assistants.
 
 ---
@@ -304,7 +304,7 @@ ARIQ is built around three distinct information gaps:
 
 ### What Works Today vs. Long-Term Vision
 
-| Area | Available Today (`v0.2.0-alpha.2`) | Long-Term Vision (Not Yet Achieved) |
+| Area | Available Today (`v0.2.0-alpha.3`) | Long-Term Vision (Not Yet Achieved) |
 |---|---|---|
 | Discovery | Manual GitHub REST search + host-assisted `ariq_explore` receipts | Proactively surfacing technical routes the user never thought to ask about |
 | Low-star tools | No star-count cutoff + round-robin query merging | Reliable discovery of genuinely useful, low-visibility open-source tools |
