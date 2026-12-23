@@ -4,6 +4,35 @@
 
 ---
 
+## [2026-12-23] 修正 Jarvis 獨立複查問題（P1-1、P1-2、P2-1、P2-2）於 `fix/installation-reliability`（本地分支完成且驗證，未合併、未推送、未升版、未發布）
+
+### 摘要
+針對 Jarvis 於 Linux Node.js `24.24.0` + Codex CLI `0.172.0-alpha.2` 複查回報之四項問題，於既有本地分支 `fix/installation-reliability` 完成最小且成熟的根本修正。未擴充其他產品功能，未合併 `main`，未推送，未升版（維持 `0.2.0-alpha.2`），未關閉 Issues `#1`–`#10`。
+
+### 新增與變更（Commit `f223a00`）
+- **P1-1（Antigravity JSON 精度損失與重複鍵）：** 新增零傳遞依賴之 `jsonc-parser@^3.3.1`（MIT）打包進 `dist/config-parsers.mjs`（共 `42.5 KB`）。`inspectJsonConfig()` 執行嚴格 RFC 8259 檢查並透過 streaming visitor 偵測任一層級重複鍵（拒絕模糊設定且不改動原檔）；`editAntigravityJsonConfig()` 透過 `modify` + `applyEdits` 局部編輯 `mcpServers.ariq`，並於寫入前對無關頂層鍵執行原文 slice 相等驗證、對無關 `mcpServers.*` 鍵執行 scanner raw token 相等驗證（涵蓋 `9007199254740993` 等大整數，杜絕 `JSON.parse` / `JSON.stringify` 精度損失）。`receipt.json` 新增記錄 `mcpServersCreated`，卸載時可恢復原本無 `mcpServers` 鍵的設定檔。
+- **P1-2（既有無效／falsy `ariq` 鍵所有權）：** `scripts/scoped-manager.mjs` 在 Codex、Claude、Antigravity 三宿主全面改用顯式 `hasAriqKey`（取代 `oldEntry !== null` / `if (oldEntry)`）。既有 `ariq: null`、`false`、`""`、`0`、`[]`、`{}` 或其他物件一律判為 `configured_other` / `conflict_or_other_entry`，`install` 拒絕接管、`update`/`uninstall` 拒絕修改並逐位元保留原檔。
+- **P2-1（移除自製 TOML 解析器）：** 移除 `scripts/toml-parse.mjs`，改以成熟且零傳遞依賴之 `smol-toml@^1.9.1`（BSD-3-Clause，`integersAsBigInt: 'asNeeded'`、`maxDepth: 64`）打包進 `dist/config-parsers.mjs`，避免自製日期／整數解析風險（含 `0001-01-01`、`0099-12-31` 與 64-bit 整數精度）。`scripts/build.mjs` 新增第二個 `esbuild` 入口（`mainFields: ['module', 'main']` 以選用 `jsonc-parser` ESM 入口），`scripts/bundled-notices.mjs` 同步掃描並更新 `RUNTIME_NOTICES.txt` 與 `THIRD_PARTY_NOTICES.md`（及 Antigravity plugin 副本）；`package.json` `files` 以 `dist/config-parsers.mjs` 取代 `scripts/toml-parse.mjs`。
+- **P2-2（`parseAgyMcpListMatch` 重複／矛盾列與 ACP 證據蒐集）：** `parseAgyMcpListMatch()` 改為收集全部 `ariq` 列，僅在 `ariqRows.length === 1` 且符合 `stdio`、`enabled` 與完整命令字串時回傳 `true`（重複或矛盾列一律 fail-closed）。另修正隔離 ACP 腳本，分離紀錄 `filesystemSchemaDiscovery`（session 建立後 5 秒）、`filesystemSchemaDiscoveryPostTurn`（對話後）與 `conversationObservedSchemaReads`（對話實際讀取）。
+- **文件更新：** 同步更新 `docs/scoped-installation.md`、`README.md`、`README.zh-TW.md` 說明 bundled `smol-toml` + `jsonc-parser`、無損 JSON 局部編輯、重複鍵拒收與 `conflict_or_other_entry` 狀態。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` / `agy 1.6.3` 實際執行）
+- **`npm ci` / `npm run check`：** `29/29` 測試檔、**`264/264` 測試通過**（較上輪 `256` 再增 `8` 組回歸，含 `9007199254740993`/`9007199254740995` 無損、`ariq: null/false/""/0/[]/{}` 全宿主拒接、重複 JSON 鍵拒收、`d = 0001-01-01` 與 `parseAgyMcpListMatch` 重複／矛盾列測試）。
+- **同步／授權／稽核／Lint／隱私：** `skills/` 同步無差異；`RUNTIME_NOTICES.txt`（含 `jsonc-parser@3.3.1`、`smol-toml@1.9.1`）與 `bundled-notices.mjs` 及 plugin 副本無差異；`npm audit` / `npm audit --omit=dev` 雙皆 `0 vulnerabilities`；`agy plugin validate integrations/antigravity/ariq --strict --json` **`findings: []`**；`git diff --check 941dbc1..HEAD` 0 錯誤；隱私與機密掃描 `0` 命中。
+- **隔離解壓 `.tgz` 實測（免 `npm install`）：** Antigravity user-scope 完整生命週期通過（`homeRemaining: []`）；Jarvis P1-1 原題（`9007199254740993`）安裝與卸載後均完整保留且 `other` 保留；Jarvis P1-2 原題（`"ariq": null`）`doctor` exit `2`（`conflict_or_other_entry`）、`install` exit `1`、原檔不變；Jarvis P2-1 原題（`d = 0001-01-01`，`PATH=/nonexistent-no-python`）安裝／診斷／卸載還原原位元組；`npm install <tgz>` bin `--version` 回傳 `0.2.0-alpha.2`。
+- **隔離 `agy 1.6.3 acp` 活體驗證（`--app-data-dir ariq-alpha3-review-e2e-r2 --include-default-customizations=false`，真實 `~/.gemini/config/mcp_config.json` SHA-256 `d32e4a1b...` 未變動）：**
+  - `filesystemSchemaDiscovery`（session 建立後 5s 內）：plugin MCP 尚未惰性落地，僅見全域 `needle/`。
+  - `filesystemSchemaDiscoveryPostTurn`（對話後）：`ariq_ariq/` 完整出現全部 **7** 份 `ariq_*.json` schema。
+  - `conversationObservedSchemaReads`：本輪對話實際讀取 `ariq_explore.json`、`ariq_inspect_repo.json`、`ariq_search_repos.json`（3 份）。
+  - 一般對話不誤觸發：`end_turn`（`4,232 ms`、`0` 工具呼叫）。
+  - 明示 `/ariq search quick lightweight zero-dependency TypeScript TOML parser`：`end_turn`（`45,421 ms`、`9` 工具呼叫，載入 `SKILL.md`＋3 份參考檔並執行真實 `ariq_search_repos`＋網頁搜尋）。
+
+### 已知限制與未驗證項目
+- **`smol-toml` legacy Date 特性（Node 20 相容取捨）：** `smol-toml` 預設 `useLegacyDate: true` 會將 `2026-02-30` 依 JS `Date` 規則進位為 `2026-03-02`（使用 `useLegacyDate: false` 則會拋出 `Temporal error`，但 Node 20/22 無原生 `Temporal`）。為維持 Node 20+ 相容且不自製日期解析器，本輪保留預設並於測試註記此行為。
+- **尚未合併／未推送／未升版／未發布：** 停於本地 `fix/installation-reliability`；Codex CLI 與 Claude Code 活體對話（本機無 CLI）與 Windows 仍未驗證；不宣稱節省 Token 或優於原生 AI。
+
+---
+
 ## [2026-12-23] 獨立審查 Friday 交付包並準備 `fix/installation-reliability`（本地分支完成且驗證，未合併、未推送、未升版、未發布）
 
 ### 摘要
