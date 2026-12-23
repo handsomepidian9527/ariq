@@ -60,21 +60,7 @@ ARIQ：  [1] 先執行低成本公開搜尋（不先拋出制式問卷）
 
 ## 快速開始
 
-### 1. 離線體驗（零安裝、零連網、Node 20+）
-
-```bash
-npm run demo:explore
-```
-
-這會啟動**真實本機 stdio MCP 伺服器**（`dist/server.mjs`），以合成離線測試資料（[examples/explore-demo.json](./examples/explore-demo.json)）印出包含預設 **7 個 `ariq_*` 工具**、分支提問與後續追蹤的 JSONL 過程。**不會**呼叫模型、連網或驗證外部網址。
-
-若要查看 GitHub Read Receipt 離線範例：
-
-```bash
-npm run demo
-```
-
-### 2. 從原始碼建置（2 步驟）
+### 1. Clone、安裝並從原始碼建置
 
 **執行環境：** Node.js `>=20`（開發與測試 `npm ci` / `npm test` 需 Node.js `^20.19.0 || ^22.12.0 || >=24.0.0`）。
 **選用授權：** 預設匿名可用（`ARIQ_ANONYMOUS=1`）。若需較高 GitHub REST 配額與全文 `ariq_search_code`，請提供唯讀公開範圍的 `ARIQ_GITHUB_TOKEN` 或 `gh auth login`（並移除 `ARIQ_ANONYMOUS=1`）。
@@ -83,6 +69,20 @@ npm run demo
 git clone https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
+```
+
+### 2. 離線體驗（零宿主設定、零連網、零 API 金鑰）
+
+```bash
+npm run demo:explore
+```
+
+這會啟動步驟 1 建置完成的**真實本機 stdio MCP 伺服器**（`dist/server.mjs`），以合成離線測試資料（[examples/explore-demo.json](./examples/explore-demo.json)）印出包含預設 **7 個 `ariq_*` 工具**、分支提問與後續追蹤的 JSONL 過程。**不會**呼叫模型、連網或驗證外部網址。
+
+若要查看 GitHub Read Receipt 離線範例：
+
+```bash
+npm run demo
 ```
 
 ---

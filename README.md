@@ -61,21 +61,7 @@ Depth modifiers work across all modes (with or without `--`): `quick`, `standard
 
 ## Quick Start
 
-### 1. Try the offline demo (zero install, zero network, Node 20+)
-
-```bash
-npm run demo:explore
-```
-
-This runs a **real local stdio MCP server** (`dist/server.mjs`) against a synthetic offline inquiry fixture ([examples/explore-demo.json](./examples/explore-demo.json)) and prints JSONL tool calls showing all 7 default `ariq_*` tools, sourced branching, and follow-up tracking. It does **not** call any model, search the internet, or verify remote URLs.
-
-For the GitHub read-receipt offline fixture:
-
-```bash
-npm run demo
-```
-
-### 2. Install from source (2 steps)
+### 1. Clone, install, and build from source
 
 **Runtime prerequisites:** Node.js `>=20`. (Development `npm ci` / `npm test` requires Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` for Vitest 4.)
 **Optional auth:** Works unauthenticated (`ARIQ_ANONYMOUS=1`). For higher GitHub REST limits and full-text `ariq_search_code`, provide a read-only public token via `ARIQ_GITHUB_TOKEN` or `gh auth login` (omit `ARIQ_ANONYMOUS=1`).
@@ -84,6 +70,20 @@ npm run demo
 git clone https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
+```
+
+### 2. Try the offline demos (zero host config, zero network, zero API keys)
+
+```bash
+npm run demo:explore
+```
+
+This runs the **real local stdio MCP server** (`dist/server.mjs` built in step 1) against a synthetic offline inquiry fixture ([examples/explore-demo.json](./examples/explore-demo.json)) and prints JSONL tool calls showing all 7 default `ariq_*` tools, sourced branching, and follow-up tracking. It does **not** call any model, search the internet, or verify remote URLs.
+
+For the GitHub read-receipt offline fixture:
+
+```bash
+npm run demo
 ```
 
 ---

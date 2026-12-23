@@ -4,6 +4,24 @@
 
 ---
 
+## [2026-12-23] 發布後 CI 根因修復、移除 `npm install` 退路並修正 README Quick Start 順序（PR 驗證與外部模擬中）
+
+### 摘要
+針對公開版前兩次 GitHub Actions 失敗（`042f072` run `51116660136`、`a4b6b1f` run `51118301254`）完成完整日誌取證與根因修復：
+- **根因（`042f072`）：** `package.json` 固定 `devDependencies.esbuild: "^0.25.0"`（鎖在 `0.25.12`），而 `vitest@4.1.12` 內巢狀的 `vite@8.4.5` 宣告 optional peer `esbuild: "^0.27.0 || ^0.28.0"`；本機 npm `11.21.3`（Node `v26.14.0`）未實體化巢狀 `esbuild@0.28.2`，但 GitHub Actions `ubuntu-latest` 的 npm `10.8.2`（Node `20.20.2`）與 `10.9.9`（Node `22.24.0`）於 `npm ci` 嚴格檢查鎖檔時報 `EUSAGE`（缺少 `esbuild@0.28.2` 及 26 個 `@esbuild/*@0.28.2` optional 套件）。
+- **前次修復無效原因（`a4b6b1f`）：** 未調整 `esbuild` 版本，僅在 `.github/workflows/ci.yml` 加上 `|| (rm -f package-lock.json && npm install --no-audit --no-fund)`；`npm ci` 在 Node 20 與 22 依然失敗，且 Node 22 的 fallback `npm install` 觸發 Arborist crash（`Cannot read properties of null (reading 'edgesOut')`）。
+- **實質修復：** 承接 `feb6379` 將 `esbuild` 對齊 `^0.28.0` 並重新產生一致鎖檔後，本 PR 將 `.github/workflows/ci.yml` 的 `Clean install` **恢復為嚴格 `run: npm ci`**（移除掩蓋錯誤之 fallback），並修正英文與繁體中文 README 的 `Quick Start` 順序（先 `git clone` + `npm ci && npm run check` 建置出 `dist/server.mjs`，再執行離線 demo）。
+
+### 新增與變更
+- `.github/workflows/ci.yml`：移除 `|| (rm -f package-lock.json && npm install --no-audit --no-fund)`，恢復嚴格 `run: npm ci`。
+- `README.md` / `README.zh-TW.md`：`Quick Start` 步驟 1 與步驟 2 對調，避免全新 clone 使用者在無 `dist/server.mjs` 前直接執行 `npm run demo:explore` 失敗。
+
+### 驗證結果
+- 本機 `npm ci && npm run check`：於提交前執行確認。
+- 遠端 PR CI、合併後 `main` CI 及全新 clone 外部使用者模擬：將於本輪完成後補記實測結果。
+
+---
+
 ## [2026-12-23] 正式由 Needle 更名為 ARIQ（`v0.2.0-alpha.1` 乾淨公開版準備；已完成本地建置與實機驗證，待最終公開確認，未 push、未公開、未發布 npm）
 
 ### 摘要
