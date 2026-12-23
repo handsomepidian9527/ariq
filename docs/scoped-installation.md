@@ -1,35 +1,81 @@
-# Scoped private candidate: install and diagnose without guessing
-**Private candidate only**: this CLI is not in the public v0.2.0-alpha.2 release. Run commands from the candidate checkout after applying INSTALLATION_FIX.patch; never publish this research branch. No privileged install, per-model credential, or generic background discovery is needed. Normal ARIQ use remains manual and read-only. Installation is a separate, explicitly authorized write action.
+# Scoped Installation, Verification (`doctor`), Upgrade & Uninstall
 
-## First use: try a new disposable project
-Run Node ≥20.19 or ≥22.12 / 24, npm and (only for Codex configuration) Python ≥3.11 with its standard TOML parser. After `npm ci && npm run build`, in this checkout:
+This guide covers ARIQ's unified scoped manager (`ariq install|doctor|update|uninstall`, or `node scripts/cli.mjs ...` from a checkout). Normal ARIQ research remains **manual-only and read-only**; installation is a separate, explicitly authorized write action.
 
-    project="$(mktemp -d)"
-    node scripts/cli.mjs install --host codex --scope project --target "$project"
-    node scripts/cli.mjs doctor --host codex --scope project --target "$project"
-    node scripts/cli.mjs uninstall --host codex --scope project --target "$project"
+With no arguments, `ariq` still starts the standard stdio MCP server so existing MCP clients keep working unchanged.
 
-Use a real project **only if you intend to write its files**. The packaged bin spells these actions `ariq install|update|uninstall|doctor`; with no arguments, `ariq` is still the stdio server for existing callers. Explicit host and scope are obligatory. Missing Python, invalid TOML, an unowned skill/server or changed managed files stop installation; there is no automatic fallback to global scope, permission changes or force overwrite. Do not mix the legacy installer and this scoped manager on the same skill. Remove a clean old install using its own owner-aware uninstaller, or review/preserve user-managed items before selecting a fresh scope.
+## Prerequisites
 
-## Five things that need separate evidence
-1. **Skill installed:** doctor checks installed files and ownership hashes. An unmanaged/legacy skill can be present without matching the package.
-2. **MCP registered:** a matching declaration in the chosen scope is not the same as effective host discovery. Default doctor says `declared_not_host_verified` / `local_ready_host_unverified`. Optional Codex-only: `ariq doctor --host codex --scope project --target "$project" --host-cli /absolute/trusted/path/to/codex` inspects only `codex mcp get ariq --json` from that project, never enables trust or invokes a model. Pass an **owner-trusted CLI** path; do not point at an executable supplied by an untrusted project. CLI and host approval/trust remain under user control. Project configs may be inactive until trusted. Only verified effective matching output earns `verified_effective_host_view`.
-3. **Server reachable:** actual initialize response from the installed known ARIQ runtime copy, not a foreign command read from config.
-4. **Tools available:** actual tools/list and one real, offline ariq_explore plan call in that same stdio session. Seven baseline tools must be present; opt-in extra tools need their own tests. Local probe uses its own sanitized anonymous environment and does not verify actual host tool filtering.
-5. **Host conversation verified:** always `not_tested` here. Review the host UI/tool list, explicitly invoke the skill and confirm the call, then run a separate ordinary prompt and confirm no call. That last pair needs real authorized sessions. A healthy local result does not imply model-level verification.
+- **Node.js `>=20`** for running ARIQ, installing, diagnosing, and uninstalling.
+- **No Python required.** Codex `config.toml` validation uses a built-in, zero-dependency, fail-closed pure-Node.js TOML 1.0 parser (`scripts/toml-parse.mjs`).
+- Development tests (`npm ci && npm test`) require Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` (Vitest 4).
 
-Default doctor does not call a host CLI, search, edit configuration, or read chat history. JSON `localChecksOK` covers the local stages; default exit 0 = verified local installation only, **not host-ready**. With `--host-cli`, 0 additionally requires matching effective host config. Exit 2 = checked partial/not ready, 1 = cannot inspect safely or action refused.
+## Supported Host / Scope Matrix
 
-|Host|Scope manager writes|Deliberately not automatic|
+| Host & Scope | What the scoped manager writes | Safety & intentional limits |
 |---|---|---|
-|Codex project|Project .agents/skills/ariq, project .codex/config.toml, project .ariq-local/codex runtime+receipt|Never edits user config/trust; explicit CLI check can reveal inactive project|
-|Codex user|Only when explicitly selected: HOME/.agents/skills/ariq, HOME/.codex/config.toml, HOME/.ariq-local/codex. Current documented user skill path; differs from old installer.|Non-default CODEX_HOME rejected; no implicit promotion from project|
-|Claude Code project|Project .claude/skills/ariq, **new or wholly owned** .mcp.json, local runtime+receipt|No takeover of pre-existing .mcp.json; configure manually if occupied. No live Claude confirmation. Claude project registration still requires host approval.|
-|Antigravity, Claude user, other MCP hosts|Not managed by this new command|AGY self-contained plugin bundle / host's explicit add; other hosts choose stdio with installed Node, absolute trusted bundle, ARIQ_ANONYMOUS=1; legacy script has a Skill-only path. Do not copy a global command into a project silently.|
+| `--host codex --scope project --target <dir>` | `<dir>/.agents/skills/ariq`, `<dir>/.codex/config.toml` (marked block), `<dir>/.ariq-local/codex/{server.mjs,receipt.json}` | Leaves unrelated TOML text byte-for-byte intact; never touches user config or enables Codex project trust. |
+| `--host codex --scope user` | `~/.agents/skills/ariq`, `~/.codex/config.toml` (marked block), `~/.ariq-local/codex/{server.mjs,receipt.json}` | Uses documented `~/.agents/skills` (legacy installer used `~/.codex/skills`). Rejects non-default `CODEX_HOME`. |
+| `--host claude --scope project --target <dir>` | `<dir>/.claude/skills/ariq`, **new or wholly owned** `<dir>/.mcp.json`, `<dir>/.ariq-local/claude/{server.mjs,receipt.json}` | Never takes over a pre-existing `.mcp.json`; configure manually if occupied. Claude user scope is not automated. |
+| `--host antigravity --scope user` | `~/.gemini/config/skills/ariq`, `~/.gemini/config/mcp_config.json` (surgical merge of `mcpServers.ariq`), `~/.ariq-local/antigravity/{server.mjs,receipt.json}` | Preserves all other top-level keys and other `mcpServers` entries. `--scope project` is explicitly rejected (never silently promotes to user scope); for project-only skills use `npm run install:agy`. |
 
-Codex activate with `$ariq`, Claude Code with `/ariq`; Antigravity consult its installed plugin commands. A plain mention is not authorization to explore. Official references: [Codex Skills locations](https://learn.chatgpt.com/docs/build-skills), [Codex MCP configuration](https://developers.openai.com/codex/mcp/), [Claude Code MCP scopes and approval](https://code.claude.com/docs/en/mcp), [Antigravity MCP](https://antigravity.google/docs/mcp/).
+> Do not mix the legacy `scripts/install.mjs` installer and the scoped manager (`scripts/cli.mjs`) on the same skill directory. Remove an unmodified legacy install with its matching `uninstall:*` command first.
 
-## Upgrade, rollback and limits
-Use the reviewed new candidate package, then run `ariq update` with the same host and scope. It refuses missing/unowned installation or modified skills, runtime, or owned config. Existing unrelated Codex TOML stays byte-for-byte; an unmodified owned block can be removed even if unrelated sections were added. Claude existing (or subsequently edited) config is preserved and manual reconciliation required. A private runtime copy gives config a stable target even if the build checkout moves; the Node executable path must remain valid.
+## Quick Trial in a Disposable Directory
 
-The manager handles failed writes or failed post-install verification using per-file preimages in memory: restore only a matching postimage, report conflicts, never overwrite concurrent edits. Uninstall removes only unchanged owned files/entry. It removes only directories recorded as newly created and still empty. Pre-existing, shared and nonempty directories are preserved; shared multi-host parents may remain. Preserves ordinary mode bits; refuses read-only, hardlinked or other-owner target files. POSIX ACLs, extended attributes, Windows permissions and network-mounted filesystems were not qualified; use manual setup for managed configs that depend on them. Uses exclusive cooperative lock, checks regular files and managed ancestry, and atomic sibling renames. **Not crash-atomic** across multiple files, not a secure sandbox against concurrent local filesystem attackers. Keep a normal backup; process/power loss may leave a lock/partial install. Inspect and reconcile manually before removing a stale lock. No automatic repair, lock-breaking, permission escalation or release publication. Rollback tests inject validation failure in isolated fixtures; they are not OS crash-recovery evidence.
+```bash
+# From a built checkout (after npm ci && npm run build), or an unpacked release tarball:
+project="$(mktemp -d)"
+
+# 1. Install
+node scripts/cli.mjs install --host codex --scope project --target "$project"
+
+# 2. Diagnose (read-only, zero network)
+node scripts/cli.mjs doctor --host codex --scope project --target "$project"
+
+# 3. Uninstall cleanly
+node scripts/cli.mjs uninstall --host codex --scope project --target "$project"
+```
+
+Use a real project or `--scope user` only when you intend to write its configuration.
+
+## How to Trigger ARIQ in Each Host
+
+| Host | Exact Manual Trigger | Policy |
+|---|---|---|
+| **Antigravity** | `/ariq` | Manual-only skill + rule (`~/.gemini/config/skills/ariq`) |
+| **Claude Code** | `/ariq` | `disable-model-invocation: true` |
+| **Codex CLI** | `$ariq` | `allow_implicit_invocation: false` |
+
+Ordinary conversation (for example, casually mentioning a tool or asking a general coding question) should **never** trigger ARIQ.
+
+## Five Separate Verification States (`ariq doctor`)
+
+`doctor` is read-only and zero-network by default. It never executes an arbitrary command read from host config — it only probes the verified, unmodified ARIQ bundle recorded in its receipt.
+
+1. **`skillInstalled`:** `verified` (hashes match receipt), `present_unverified` (modified/unowned), or `absent`.
+2. **`mcpRegistered`:** `declared_not_host_verified` (matching entry exists in the selected config file), `verified_effective_host_view` (confirmed via explicit `--host-cli`), `missing_in_selected_scope`, or `invalid_config`.
+3. **`serverReachable`:** `verified` when the installed ARIQ bundle responds cleanly to stdio `initialize`.
+4. **`toolsAvailable`:** `verified` when `tools/list` exposes all 7 default `ariq_*` tools and an offline `ariq_explore` plan smoke call succeeds with zero network requests.
+5. **`hostConversationVerified`:** Always `not_tested` by `doctor`. Confirming real model behavior requires an actual chat session (one explicit `/ariq` or `$ariq` invocation and one ordinary casual prompt confirming zero `ariq_*` calls).
+
+Optional effective-registry check (pass an **owner-trusted** absolute CLI path):
+
+```bash
+# Codex
+node scripts/cli.mjs doctor --host codex --scope project --target "$project" --host-cli "$(command -v codex)"
+
+# Antigravity (reads `agy mcp list` under $HOME)
+node scripts/cli.mjs doctor --host antigravity --scope user --host-cli "$(command -v agy)"
+```
+
+Exit codes: `0` = all requested checks passed (`local_ready_host_unverified` without `--host-cli`, or `effective_registry_verified` with `--host-cli`); `2` = inspected but incomplete/not verified; `1` = refused due to unsafe path, invalid flag, or conflict.
+
+## Upgrade, Rollback, Ownership & Limits
+
+- **Update:** Run `node scripts/cli.mjs update --host ... --scope ... [--target ...]` from the newer build/tarball. Unmodified ARIQ-owned files are replaced atomically via sibling temp files + `rename`; any locally edited skill, runtime, or config entry causes refusal with zero overwrites.
+- **Uninstall:** Removes only unmodified ARIQ-owned files and directories recorded as newly created and still empty. Pre-existing empty directories, shared parent trees, and unrelated config entries (including servers added after ARIQ was installed) are preserved.
+- **Rollback on handled failure:** If a write or post-install stdio verification fails, the manager restores prior file images only where the current file still matches its written postimage (concurrent user edits are preserved and reported as `rollback incomplete`).
+- **Symlink & permission guards:** Refuses symlinks, non-regular files, hardlinks (`nlink !== 1`), read-only files, and foreign-owned target files anywhere under the selected anchor directory.
+- **Cooperation & crash limits:** Uses an exclusive lock file (`.ariq-scoped-manager.lock`). It is **not crash-atomic** across power loss/SIGKILL and is not an OS sandbox against concurrent local attackers. If a lock remains after a crash, inspect running processes and target files manually before deleting the lock file.
+- **Not qualified on:** POSIX ACLs, extended attributes, network-mounted filesystems, or Windows permissions.
