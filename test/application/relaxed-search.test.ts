@@ -1,8 +1,41 @@
 import { describe, it, expect } from 'vitest';
-import { rankByDroppedTerms, relaxQuery, searchRepos } from '../../src/application/search-repos.ts';
+import { extractDroppedTerms, rankByDroppedTerms, relaxQuery, searchRepos } from '../../src/application/search-repos.ts';
+import { SourceNetworkError, type RepositorySource } from '../../src/application/ports/repository-source.ts';
 import { BudgetTracker } from '../../src/domain/budget.ts';
+import type { Candidate } from '../../src/domain/candidate.ts';
 import { DEPTH_PRESETS } from '../../src/domain/depth.ts';
 import { GitHubRestSource } from '../../src/infrastructure/github/github-rest-source.ts';
+
+function makeCandidate(name: string, description: string, topics: string[] = []): Candidate {
+  return {
+    name,
+    url: `https://github.com/${name}`,
+    description,
+    stars: 1,
+    pushedAt: '2026-12-01T00:00:00Z',
+    license: 'MIT',
+    topics,
+    archived: false,
+    language: 'TypeScript',
+    defaultBranch: 'main',
+  };
+}
+
+function makeStubSource(searchImpl: RepositorySource['search']): RepositorySource {
+  return {
+    isAuthenticated: false,
+    authMode: 'unauthenticated',
+    search: searchImpl,
+    repository: async () => { throw new Error('unused'); },
+    resolveCommitSha: async () => { throw new Error('unused'); },
+    activity: async () => { throw new Error('unused'); },
+    readme: async () => null,
+    tree: async () => ({ entries: [], truncated: false }),
+    file: async () => { throw new Error('unused'); },
+    ciRuns: async () => [],
+    searchCode: async () => ({ mode: 'tree_path_fallback', matches: [], totalCount: 0 }),
+  };
+}
 
 /** Fixture with GitHub's real AND semantics: every query word must appear in the description. */
 function arrange(limitFrom = Infinity) {
@@ -134,5 +167,224 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     expect(v.queryOutcomes.map((o) => o.status)).toEqual(['partial', 'privacy_rejected']);
     expect(v.queryOutcomes.every((o) => o.relaxed === undefined)).toBe(true);
     expect(requests).toHaveLength(1);
+  });
+
+  it('keeps sessionGaps undefined on normal ok and recovered relaxed ok outcomes, and marks metadata-only basis even when all terms mention substrings', async () => {
+    const hit = arrange();
+    const ok = await searchRepos({ source: hit.source, budget: standard() }, { queries: ['csv stream parser node'], relaxEmpty: true });
+    expect(ok.budget.sessionGaps).toBeUndefined();
+
+    const recovered = arrange();
+    const r = await searchRepos({ source: recovered.source, budget: standard() }, { queries: [LONG], relaxEmpty: true });
+    expect(r.queryOutcomes[0]!.relaxed).toMatchObject({
+      status: 'ok',
+      resultCount: 1,
+      unmatchedTerms: ['photo', 'import', 'OCR'],
+      unmatchedTermsBasis: 'metadata_substring_only',
+    });
+    expect(r.budget.sessionGaps).toBeUndefined();
+    const gapsText = r.gaps.join(' ');
+    expect(gapsText).toContain('does not prove a repo lacks the capability');
+    expect(gapsText).toContain('does not prove it supports it');
+
+    const allMentionedSource = makeStubSource(async (query, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      if (query === LONG) return [];
+      return [makeCandidate('sample/all', 'self-hosted recipe manager with photo import OCR', [])];
+    });
+    const allMentioned = await searchRepos({ source: allMentionedSource, budget: standard() }, { queries: [LONG], relaxEmpty: true });
+    expect(allMentioned.queryOutcomes[0]!.relaxed).toMatchObject({
+      status: 'ok',
+      resultCount: 1,
+      unmatchedTerms: [],
+      unmatchedTermsBasis: 'metadata_substring_only',
+    });
+    expect(allMentioned.budget.sessionGaps).toBeUndefined();
+  });
+
+  it('emits generic zero-match gap only when searches genuinely complete empty', async () => {
+    const source = makeStubSource(async (_query, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      return [];
+    });
+    const v = await searchRepos({ source, budget: standard() }, { queries: [LONG], relaxEmpty: true });
+    expect(v.queryOutcomes[0]).toMatchObject({
+      status: 'empty',
+      resultCount: 0,
+      relaxed: { status: 'empty', resultCount: 0, unmatchedTerms: [] },
+    });
+    expect(v.queryOutcomes[0]!.relaxed!.unmatchedTermsBasis).toBeUndefined();
+    expect(v.gaps.join(' ')).toContain('No GitHub matches across 1 query(ies)');
+    expect(v.budget.sessionGaps).toBeUndefined();
+  });
+
+  it('suppresses generic zero-match gap and populates sessionGaps when relaxed retry is rate_limited', async () => {
+    const budget = standard();
+    budget.addGap('Prior session gap.');
+    const limited = arrange(2);
+    const v = await searchRepos({ source: limited.source, budget }, { queries: [LONG], relaxEmpty: true });
+    expect(v.queryOutcomes[0]).toMatchObject({
+      status: 'empty',
+      relaxed: { status: 'rate_limited', resultCount: 0, unmatchedTerms: [] },
+    });
+    expect(v.queryOutcomes[0]!.relaxed!.unmatchedTermsBasis).toBeUndefined();
+    expect(v.gaps.join(' ')).toContain('not evidence of zero results');
+    expect(v.gaps.join(' ')).not.toContain('No GitHub matches across');
+    expect(v.budget.sessionGaps).toBeDefined();
+    expect(v.budget.sessionGaps).toContain('Prior session gap.');
+    expect(v.budget.sessionGaps!.join(' ')).toContain('not evidence of zero results');
+  });
+
+  it('suppresses generic zero-match gap and populates sessionGaps when relaxed retry fails', async () => {
+    let calls = 0;
+    const source = makeStubSource(async (_query, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      calls += 1;
+      if (calls === 1) return [];
+      throw new SourceNetworkError('connection reset');
+    });
+    const v = await searchRepos({ source, budget: standard() }, { queries: [LONG], relaxEmpty: true });
+    expect(v.queryOutcomes[0]).toMatchObject({
+      status: 'empty',
+      relaxed: { status: 'failed', resultCount: 0, unmatchedTerms: [] },
+    });
+    expect(v.queryOutcomes[0]!.relaxed!.unmatchedTermsBasis).toBeUndefined();
+    expect(v.gaps.join(' ')).toContain('not evidence of zero results');
+    expect(v.gaps.join(' ')).not.toContain('No GitHub matches across');
+    expect(v.budget.sessionGaps).toBeDefined();
+    expect(v.budget.sessionGaps!.join(' ')).toContain('not evidence of zero results');
+  });
+
+  it('suppresses generic zero-match gap and populates sessionGaps when relaxed retry is budget_capped', async () => {
+    let now = 0;
+    const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxDurationMs: 100 }, () => now);
+    let calls = 0;
+    const source = makeStubSource(async (_query, _perQuery, opts) => {
+      calls += 1;
+      if (calls === 1) {
+        opts?.onHttpRequest?.();
+        return [];
+      }
+      now = 200;
+      opts?.onHttpRequest?.();
+      return [];
+    });
+    const v = await searchRepos({ source, budget }, { queries: [LONG], relaxEmpty: true });
+    expect(v.queryOutcomes[0]).toMatchObject({
+      status: 'empty',
+      relaxed: { status: 'budget_capped', resultCount: 0, unmatchedTerms: [] },
+    });
+    expect(v.queryOutcomes[0]!.relaxed!.unmatchedTermsBasis).toBeUndefined();
+    expect(v.gaps.join(' ')).toContain('not evidence of zero results');
+    expect(v.gaps.join(' ')).not.toContain('No GitHub matches across');
+    expect(v.budget.sessionGaps).toBeDefined();
+    expect(v.budget.sessionGaps!.join(' ')).toContain('not evidence of zero results');
+    expect(v.budget.sessionGaps!.some((g) => /duration|time|budget/i.test(g))).toBe(true);
+  });
+
+  it('handles partial relaxed retries with zero or provisional hits honestly', async () => {
+    const emptyPartialSource = makeStubSource(async (query, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      if (query !== LONG) opts?.onPartialSearch?.();
+      return [];
+    });
+    const emptyPartial = await searchRepos({ source: emptyPartialSource, budget: standard() }, { queries: [LONG], relaxEmpty: true });
+    expect(emptyPartial.queryOutcomes[0]!.relaxed).toMatchObject({
+      status: 'partial',
+      resultCount: 0,
+      unmatchedTerms: [],
+    });
+    expect(emptyPartial.queryOutcomes[0]!.relaxed!.unmatchedTermsBasis).toBeUndefined();
+    expect(emptyPartial.gaps.join(' ')).toContain('not evidence of zero results');
+    expect(emptyPartial.gaps.join(' ')).not.toContain('No GitHub matches across');
+    expect(emptyPartial.budget.sessionGaps).toBeDefined();
+
+    const hitPartialSource = makeStubSource(async (query, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      if (query === LONG) return [];
+      opts?.onPartialSearch?.();
+      return [makeCandidate('sample/partial-hit', 'self-hosted recipe manager')];
+    });
+    const hitPartial = await searchRepos({ source: hitPartialSource, budget: standard() }, { queries: [LONG], relaxEmpty: true });
+    expect(hitPartial.queryOutcomes[0]!.relaxed).toMatchObject({
+      status: 'partial',
+      resultCount: 1,
+      unmatchedTermsBasis: 'metadata_substring_only',
+    });
+    expect(hitPartial.gaps.join(' ')).toContain('not evidence of zero results');
+    expect(hitPartial.gaps.join(' ')).not.toContain('No GitHub matches across');
+    expect(hitPartial.budget.sessionGaps).toBeDefined();
+  });
+
+  it('handles mixed queries accurately across empty, failed, ok, and non-relaxed outcomes', async () => {
+    // Mixed A: zero candidates total — one relaxed empty + one relaxed rate_limited
+    const q1 = 'alpha beta gamma delta';
+    const q2 = 'epsilon zeta eta theta';
+    const mixedASource = new GitHubRestSource({
+      version: 'fixture',
+      fetch: async (url) => {
+        const q = new URL(String(url)).searchParams.get('q')!;
+        if (q === 'epsilon zeta eta') {
+          return Response.json({ message: 'API rate limit exceeded' }, { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
+        }
+        return Response.json({ incomplete_results: false, items: [] });
+      },
+    });
+    const mixedA = await searchRepos({ source: mixedASource, budget: standard() }, { queries: [q1, q2], relaxEmpty: true });
+    expect(mixedA.candidates).toHaveLength(0);
+    expect(mixedA.queryOutcomes.map((o) => o.relaxed?.status)).toEqual(['empty', 'rate_limited']);
+    expect(mixedA.gaps.join(' ')).toContain('1 broader retry(ies) did not complete');
+    expect(mixedA.gaps.join(' ')).not.toContain('No GitHub matches across');
+    expect(mixedA.budget.sessionGaps).toBeDefined();
+
+    // Mixed B: non-empty total — one original ok + one empty whose relaxed retry failed
+    const mixedBSource = makeStubSource(async (query, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      if (query === 'csv stream') return [makeCandidate('sample/csv', 'csv stream parser')];
+      if (query === LONG) return [];
+      throw new SourceNetworkError('upstream timeout');
+    });
+    const mixedB = await searchRepos({ source: mixedBSource, budget: standard() }, { queries: ['csv stream', LONG], relaxEmpty: true });
+    expect(mixedB.candidates.map((c) => c.name)).toEqual(['sample/csv']);
+    expect(mixedB.queryOutcomes[0]!.status).toBe('ok');
+    expect(mixedB.queryOutcomes[1]!.relaxed?.status).toBe('failed');
+    expect(mixedB.gaps.join(' ')).toContain('not evidence of zero results');
+    expect(mixedB.gaps.join(' ')).not.toContain('No GitHub matches across');
+    expect(mixedB.budget.sessionGaps).toBeDefined();
+
+    // Mixed C: short non-relaxed empty + long relaxed empty -> genuine zero-match gap, no sessionGaps
+    const mixedCSource = makeStubSource(async (_query, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      return [];
+    });
+    const mixedC = await searchRepos({ source: mixedCSource, budget: standard() }, { queries: ['short query', LONG], relaxEmpty: true });
+    expect(mixedC.queryOutcomes[0]!.relaxed).toBeUndefined();
+    expect(mixedC.queryOutcomes[1]!.relaxed?.status).toBe('empty');
+    expect(mixedC.gaps.join(' ')).toContain('No GitHub matches across 2 query(ies)');
+    expect(mixedC.budget.sessionGaps).toBeUndefined();
+  });
+
+  it('deduplicates droppedTerms stably and prevents duplicate terms from inflating ranking', async () => {
+    const messyQuery = 'self-hosted recipe manager with photo OCR photo ocr import PHOTO recipe';
+    expect(extractDroppedTerms(messyQuery)).toEqual(['photo', 'OCR', 'import']);
+    const source = makeStubSource(async (query, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      if (query === messyQuery) return [];
+      return [makeCandidate('sample/recipes', 'self-hosted recipe manager')];
+    });
+    const v = await searchRepos({ source, budget: standard() }, { queries: [messyQuery], relaxEmpty: true });
+    expect(v.queryOutcomes[0]!.relaxed).toMatchObject({
+      query: 'self-hosted recipe manager',
+      droppedTerms: ['photo', 'OCR', 'import'],
+      unmatchedTerms: ['photo', 'OCR', 'import'],
+      unmatchedTermsBasis: 'metadata_substring_only',
+      status: 'ok',
+      resultCount: 1,
+    });
+
+    const onlyPhoto = makeCandidate('z/only-photo', 'photo gallery');
+    const ocrAndImport = makeCandidate('z/ocr-import', 'OCR import tool');
+    const ranked = rankByDroppedTerms([onlyPhoto, ocrAndImport], ['photo', 'PHOTO', 'photo', 'OCR', 'import']);
+    expect(ranked.map((c) => c.name)).toEqual(['z/ocr-import', 'z/only-photo']);
   });
 });

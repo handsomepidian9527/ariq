@@ -34,12 +34,53 @@ export function relaxQuery(query: string): string | null {
   return words.slice(0, RELAXED_WORDS).join(' ');
 }
 
+function dedupeTerms(terms: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const term of terms) {
+    const key = term.toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(term);
+  }
+  return result;
+}
+
+/**
+ * Extracts unique non-filler words dropped when `relaxQuery()` keeps only the first `RELAXED_WORDS` words.
+ * Words already kept in the relaxed prefix are excluded; duplicates are collapsed case-insensitively
+ * while preserving first-seen casing and order.
+ */
+export function extractDroppedTerms(query: string): string[] {
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  const seen = new Set(words.slice(0, RELAXED_WORDS).map((w) => w.toLowerCase()));
+  const result: string[] = [];
+  for (const word of words.slice(RELAXED_WORDS)) {
+    const key = word.toLowerCase();
+    if (FILLER_WORDS.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    result.push(word);
+  }
+  return result;
+}
+
+function isFailureOrCapStatus(status: SourceStatus | undefined): boolean {
+  return (
+    status === 'partial' ||
+    status === 'failed' ||
+    status === 'rate_limited' ||
+    status === 'budget_capped' ||
+    status === 'privacy_rejected'
+  );
+}
+
 const mentions = (c: Candidate, term: string): boolean =>
   `${c.name} ${c.description ?? ''} ${c.topics.join(' ')}`.toLowerCase().includes(term.toLowerCase());
 
-/** Puts candidates whose metadata mentions more of the dropped words first; ties keep GitHub's order. */
+/** Puts candidates whose metadata mentions more unique dropped words first; ties keep GitHub's order. */
 export function rankByDroppedTerms(candidates: Candidate[], droppedTerms: string[]): Candidate[] {
-  const score = new Map(candidates.map((c) => [c, droppedTerms.filter((t) => mentions(c, t)).length]));
+  const uniqueTerms = dedupeTerms(droppedTerms);
+  const score = new Map(candidates.map((c) => [c, uniqueTerms.filter((t) => mentions(c, t)).length]));
   return [...candidates].sort((a, b) => score.get(b)! - score.get(a)!);
 }
 
@@ -52,10 +93,16 @@ export interface QueryOutcome {
   /** One automatic broader retry after `empty`; `status`/`resultCount` above still describe the original query. */
   relaxed?: {
     query: string;
-    /** Words of the original query that the retry did not require. */
+    /** Unique non-filler words of the original query that the retry did not require. */
     droppedTerms: string[];
-    /** Dropped words that no returned candidate's name, description, or topics mention. */
+    /**
+     * Dropped words not found as case-insensitive substrings in any returned candidate's
+     * name, description, or topics. Absence does NOT prove a repo lacks the capability,
+     * and presence does NOT prove it supports it.
+     */
     unmatchedTerms: string[];
+    /** Present when metadata substring checking ran (`resultCount > 0` and `droppedTerms.length > 0`). */
+    unmatchedTermsBasis?: 'metadata_substring_only';
     status: SourceStatus;
     resultCount: number;
   };
@@ -218,7 +265,7 @@ async function runSearchRepos(
       if (!shorter || !validateSearchQuery(shorter).allowed || tried.has(shorter.toLowerCase())) continue;
       if (retries.length >= Math.min(MAX_RELAXED_QUERIES, budget.remainingRequests()) || budget.isTimeExceeded(scope)) break;
       tried.add(shorter.toLowerCase());
-      retries.push({ index, query: shorter, droppedTerms: query.trim().split(/\s+/).slice(RELAXED_WORDS).filter((w) => !FILLER_WORDS.has(w.toLowerCase())) });
+      retries.push({ index, query: shorter, droppedTerms: extractDroppedTerms(query) });
     }
     await Promise.all(
       retries.map(async ({ index, query, droppedTerms }) => {
@@ -239,16 +286,24 @@ async function runSearchRepos(
         } finally {
           clearTimeout(timer);
         }
-        // Without candidates there is nothing to compare, so do not imply that the terms were checked.
-        const unmatchedTerms = found.length ? droppedTerms.filter((t) => !found.some((c) => mentions(c, t))) : [];
-        queryOutcomes[index]!.relaxed = { query, droppedTerms, unmatchedTerms, status, resultCount: found.length };
+        // Without candidates or dropped terms there is nothing to compare, so do not imply metadata checks ran.
+        const checkedMetadata = found.length > 0 && droppedTerms.length > 0;
+        const unmatchedTerms = checkedMetadata ? droppedTerms.filter((t) => !found.some((c) => mentions(c, t))) : [];
+        queryOutcomes[index]!.relaxed = {
+          query,
+          droppedTerms,
+          unmatchedTerms,
+          ...(checkedMetadata ? { unmatchedTermsBasis: 'metadata_substring_only' as const } : {}),
+          status,
+          resultCount: found.length,
+        };
         // Relaxed leads rank after every original query in the round-robin merge.
         if (found.length) batches.push({ index: trimmedQueries.length + index, query, candidates: found });
       }),
     );
     if (retries.length) {
       scope.addGap(
-        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms. Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and check every dropped requirement before recommending a candidate.`,
+        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms; unmatchedTerms only checks case-insensitive substring mentions in name, description, and topics (a missing mention does not prove a repo lacks the capability, and a present mention does not prove it supports it). Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and inspect repo docs/code for every dropped requirement before recommending a candidate.`,
       );
       const unfinished = retries.filter(({ index }) => !['ok', 'empty'].includes(queryOutcomes[index]!.relaxed!.status)).length;
       if (unfinished) scope.addGap(`${unfinished} broader retry(ies) did not complete; that is a failed lookup, not evidence of zero results.`);
@@ -274,7 +329,10 @@ async function runSearchRepos(
   }
 
   const completedOutcomes = queryOutcomes.filter((o): o is QueryOutcome => Boolean(o));
-  if (merged.length === 0 && completedOutcomes.every((q) => q.status === 'empty')) {
+  const allSearchesCompletedEmpty =
+    completedOutcomes.length > 0 &&
+    completedOutcomes.every((q) => q.status === 'empty' && (!q.relaxed || q.relaxed.status === 'empty'));
+  if (merged.length === 0 && allSearchesCompletedEmpty) {
     scope.addGap(
       `No GitHub matches across ${pending.length} query(ies). Do not claim no solution exists; broaden terms or use host search for non-GitHub sources.`,
     );
@@ -294,12 +352,7 @@ async function runSearchRepos(
     : undefined;
   const emitHostSuggestions = budget.shouldEmitHint('hostSearchSuggestions');
   const hasFailureOrCap = completedOutcomes.some(
-    (q) =>
-      q.status === 'partial' ||
-      q.status === 'failed' ||
-      q.status === 'rate_limited' ||
-      q.status === 'budget_capped' ||
-      q.status === 'privacy_rejected',
+    (q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status),
   );
 
   return {

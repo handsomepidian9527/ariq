@@ -4,6 +4,33 @@
 
 ---
 
+## [2026-12-25] 修正 Issue #14 第 1、2 項：`relaxed` 重試診斷與詞彙處理（已完成本地驗證，待建立 PR、CI、CodeRabbit 與 Jarvis 獨立複查；未合併、未升版、未發布、未關閉 Issue #14）
+
+### 摘要
+從最新 `main`（`3b09028ab517c72f461a8054ed3cd917ea84a910`）建立獨立分支 `fix/relaxed-retry-diagnostics`，僅修正 Issue #14 第 1、2 項，未改變既有搜尋策略（`RELAXED_WORDS`、`MAX_RELAXED_QUERIES`、`RELAXED_FETCH`、`relaxQuery`）與請求預算，未新增依賴，未修改版號（維持 `0.2.0-alpha.4`）或無關功能。
+
+### 新增與變更
+- **`src/application/search-repos.ts`：**
+  1. 抑制不實的通用零結果提示：`allSearchesCompletedEmpty` 僅於所有 `completedOutcomes` 之原始狀態與（若有）`relaxed.status` 皆為 `'empty'` 時，才附加 `"No GitHub matches across N query(ies)..."`；當 `relaxed` 重試發生 `rate_limited`、`failed`、`budget_capped` 或 `partial` 時不再緊接輸出通用零結果提示。
+  2. `hasFailureOrCap` 納入 `relaxed?.status`：抽出 `isFailureOrCapStatus()` 共用判斷（`'partial' | 'failed' | 'rate_limited' | 'budget_capped' | 'privacy_rejected'`），同時檢查 `q.status` 與 `q.relaxed?.status`，確保 `relaxed` 失敗或受限時回傳 `budget.sessionGaps`。
+  3. `droppedTerms` 去重並維持穩定順序：抽出 `extractDroppedTerms()` 與 `dedupeTerms()`，排除已保留的前 `RELAXED_WORDS` 詞與 `FILLER_WORDS`，並以不分大小寫去重、保留首次出現之大小寫與順序；`rankByDroppedTerms()` 亦改以去重後詞彙計分，避免重複詞彙灌水排序。
+  4. 釐清 `unmatchedTerms` 僅為 metadata 子字串比對：於 `QueryOutcome['relaxed']` 新增選配 `unmatchedTermsBasis?: 'metadata_substring_only'`（僅於 `resultCount > 0 && droppedTerms.length > 0` 時輸出），更新 JSDoc 與 `gaps` 揭露文字，明示未提及不代表缺少功能、有提及亦不代表確實支援。
+- **`skills/ariq/SKILL.md`（已透過 `npm run sync-skills` 同步至 `integrations/antigravity/ariq/skills/ariq/SKILL.md`）：** 同步補充 `unmatchedTerms` 僅檢查 `name`/`description`/`topics` 子字串之提醒。
+- **`test/application/relaxed-search.test.ts`：** 新增 8 組回歸測試（含正常 `ok`、恢復 `ok`、全詞命中仍標示 `metadata_substring_only`、真零結果 `empty`、限流 `rate_limited`、網路失敗 `failed`、預算耗盡 `budget_capped`、部分結果 `partial`（0 筆／1 筆）、3 組混合查詢情境，以及 `extractDroppedTerms`／`rankByDroppedTerms` 去重穩定排序）。
+- **未變更邊界：** 未修改 `scripts/scoped-manager.mjs`、`parseClaudeMcpGet`、`editAntigravityJsonConfig`、`.github/workflows/ci.yml`、`package.json` 或 `package-lock.json`。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 實際執行）
+- **Red check（套用修正前先跑新測試）：** `npm test -- test/application/relaxed-search.test.ts` → **`7 failed | 9 passed (16)`**，明確捕捉缺失 `unmatchedTermsBasis`、`rate_limited`/`failed`/`budget_capped`/`partial`/mixed 洩漏 `"No GitHub matches across"`，以及 `droppedTerms`/`unmatchedTerms` 含重複詞彙（`photo`, `ocr`, `PHOTO`, `recipe`）。
+- **`npm ci`：** exit 0，`added 147 packages`，`found 0 vulnerabilities`。
+- **`npm run check`：** exit 0，`sync-skills` 完成，`tsc --noEmit` 0 錯誤，建置 `dist/server.mjs`（`1.4mb`）與 `dist/config-parsers.mjs`（`78.0kb`），**`30/30` 測試檔、`301/301` 測試通過**（原 `293` + 新增 `8`）。
+- **CI 對齊與驗證：** `git diff --check` exit 0；`diff -ru skills integrations/antigravity/ariq/skills` 無差異；`RUNTIME_NOTICES.txt` 與 `bundled-notices.mjs` 及 plugin 副本無差異；`node scripts/demo.mjs` 與 `node scripts/explore.mjs` exit 0；`npm audit --audit-level=high` `0 vulnerabilities`；`npm pack --dry-run` `60` 檔（`637.6 kB` packed / `3.4 MB` unpacked）；`agy plugin validate integrations/antigravity/ariq --strict --json` `findings: []`。
+
+### 已知限制與下一步
+- **待執行：** 推送分支、建立正式 PR（`Refs #14`）、等待 Node 20 / 22 遠端 CI 與 CodeRabbit 審查，交由 Jarvis 獨立複查；本輪不自行合併、不採納審查修改、不升版發布、不關閉 Issue #14。
+- **未於本輪處理之項目：** Issue #14 第 3、4 項維持原狀未動；活體宿主對話與跨 OS 相容性仍依 Issue #10 追蹤。
+
+---
+
 ## [2026-12-25] ARIQ v0.2.0-alpha.4 最終工程驗收與發布準備（本地驗證全通過，待 PR、遠端 CI、合併與公開下載驗收）
 
 ### 摘要
