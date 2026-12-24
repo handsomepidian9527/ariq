@@ -74,6 +74,10 @@ export class Explorations{
       if(s.deviations.length)disclosures.push(`${s.deviations.length} reported search(es) did not match the selected follow-up query; semantic equivalence is unknown.`);
       if(s.noGainSearches)disclosures.push(`${s.noGainSearches} reported search(es) executed without adding new or upgraded receipts.`);
       if(s.totalDuplicates)disclosures.push(`${s.totalDuplicates} repeated receipt(s) were ignored as duplicates; query execution is not new evidence.`);
+      const recalled=[...s.facts.values()].filter(f=>f.basis!=='confirmed_now').map(f=>key(f.key));
+      const answered=new Set(s.history.filter(h=>h.resolution!=='skipped').map(h=>h.axis));
+      const promoted=[...new Set(recalled)].filter(k=>s!.facts.has(k+'|confirmed_now')&&!answered.has(k));
+      if(promoted.length)disclosures.push(`${promoted.map(k=>`"${k}"`).join(', ')}: reported as confirmed now and also as a past preference or inference, with no answer recorded here. Make sure the user said it in this conversation.`);
       if(s.failures)disclosures.push(`${s.failures} reported search(es) were unavailable (distinct from empty results).`);
       if(!all.length)disclosures.push('No source receipts were recorded; workflow completion is not research success.');
       else if(!inspected.length)disclosures.push('Only uninspected leads were recorded; workflow completion is not verified research.');

@@ -29,6 +29,15 @@ Every factual claim in an ARIQ report must carry:
 - Always distinguish: `empty` vs `rate_limited` vs `failed` vs `not_configured` vs `degraded_unauthenticated` vs `privacy_rejected` vs `budget_capped`.
 - Always distinguish **User-confirmed requirements**, **Research findings**, **AI recommendations**, and **Unverified assumptions**. Never promote AI-proposed performance targets, specs, or timelines into user-confirmed requirements or acceptance criteria.
 
+## Recalled Memory & Past Preferences
+
+For hosts that carry memory, profiles, or notes across conversations. ARIQ keeps no memory of its own and cannot see the host's.
+
+- `confirmed_now` is only for what the user said **in this conversation**. Anything recalled is `past_preference`; anything you deduced is `model_inference`. Confidence or repetition does not promote it. When unsure where it came from, use `past_preference`.
+- A recalled preference may order what you look at first or suggest a question. It must not remove a candidate, narrow a query without saying so, or fill in a requirement. If the current request conflicts with it, the current request wins.
+- A recalled opinion about a tool ("slow", "unmaintained") may be out of date. Check a current source before repeating it; until then it is an unverified assumption.
+- If a recalled preference changed the shortlist or its order, say so in one line and name the option it moved down, so the user can overrule it.
+
 ## Read Receipt (`outputMode: "receipt"`) Policy
 
 - On `ariq_read_file`, pass `outputMode: "receipt"` for clean reads of `LICENSE`/`NOTICE` or known-range source slices where `totalLines`/`sizeBytes` are not needed.
