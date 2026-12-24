@@ -98,7 +98,7 @@ export function createAriqMcpServer(deps: {
           depth: input.depth,
           env: deps.env,
         });
-        return searchRepos({ source: await getSource(), budget }, { queries: input.queries, perQuery: input.perQuery });
+        return searchRepos({ source: await getSource(), budget }, { queries: input.queries, perQuery: input.perQuery, relaxEmpty: true });
       }),
   );
 

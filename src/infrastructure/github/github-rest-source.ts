@@ -19,7 +19,7 @@ import {
 import type { Candidate } from '../../domain/candidate.ts';
 import { buildPermalink } from '../../domain/evidence.ts';
 import type { ActivityFacts } from '../../domain/health.ts';
-import { assertAllowedGitHubApiUrl, parseRepoName, type RepoName } from '../../domain/repo-name.ts';
+import { assertAllowedGitHubApiUrl, InvalidRepoNameError, parseRepoName, type RepoName } from '../../domain/repo-name.ts';
 import { Concurrency, systemClock, type Clock } from './concurrency.ts';
 
 const API_BASE = 'https://api.github.com';
@@ -132,8 +132,17 @@ export class GitHubRestSource implements RepositorySource {
     const res = await this.request(`/search/repositories?${params.toString()}`, opts);
     const data = (await res.json()) as SearchReposJson;
     if (!Array.isArray(data.items)) throw new SourceError('Repository search response missing a valid listing.');
-    if (data.incomplete_results === true) opts?.onPartialSearch?.();
-    return data.items.map(toCandidate);
+    // One unreadable entry must not discard the whole page; report the page as partial instead.
+    const candidates = data.items.flatMap((item) => {
+      try {
+        return [toCandidate(item)];
+      } catch (error) {
+        if (error instanceof InvalidRepoNameError) return [];
+        throw error;
+      }
+    });
+    if (data.incomplete_results === true || candidates.length < data.items.length) opts?.onPartialSearch?.();
+    return candidates;
   }
 
   async repository(name: RepoName, opts?: RequestOptions): Promise<Candidate> {

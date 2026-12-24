@@ -254,7 +254,7 @@ describe('ARIQ v0.1.4 Option A regressions', () => {
   it('keeps skills synced, enforces Option A output rules, receipt guidance, and requirement boundaries', async () => {
     const root = resolve(process.cwd());
     const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { version: string };
-    expect(pkg.version).toBe('0.2.0-alpha.3');
+    expect(pkg.version).toBe('0.2.0-alpha.4');
 
     for (const skill of SKILLS) {
       const src = await readFile(join(root, 'skills', skill, 'SKILL.md'), 'utf8');
