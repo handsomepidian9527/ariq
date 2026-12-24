@@ -129,9 +129,11 @@ node scripts/cli.mjs uninstall --host antigravity --scope user
 node scripts/cli.mjs install --host codex --scope project --target /path/to/your-project
 node scripts/cli.mjs doctor  --host codex --scope project --target /path/to/your-project
 
-# Claude Code (project scope — new or wholly owned .mcp.json only)
+# Claude Code (project scope — lossless merge of mcpServers.ariq in .mcp.json)
 node scripts/cli.mjs install --host claude --scope project --target /path/to/your-project
 node scripts/cli.mjs doctor  --host claude --scope project --target /path/to/your-project
+# Then run `claude` in that project once and approve the "ariq" MCP server when asked.
+node scripts/cli.mjs doctor  --host claude --scope project --target /path/to/your-project --host-cli "$(command -v claude)"
 ```
 
 > With no arguments, `ariq` / `node scripts/cli.mjs` still starts the stdio MCP server. Existing configs, modified files, symlinks, and unmanaged entries named `ariq` are **never** overwritten. For details and exact trigger names (`/ariq` vs `$ariq`), see [docs/scoped-installation.md](./docs/scoped-installation.md).

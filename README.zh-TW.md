@@ -128,9 +128,11 @@ node scripts/cli.mjs uninstall --host antigravity --scope user
 node scripts/cli.mjs install   --host codex --scope project --target /path/to/your-project
 node scripts/cli.mjs doctor    --host codex --scope project --target /path/to/your-project
 
-# Claude Code（project scope — 僅限全新或完全由 ARIQ 管理之 .mcp.json）
+# Claude Code（project scope — 無損合併 .mcp.json 的 mcpServers.ariq，保留其他 server）
 node scripts/cli.mjs install   --host claude --scope project --target /path/to/your-project
 node scripts/cli.mjs doctor    --host claude --scope project --target /path/to/your-project
+# 接著在該專案執行一次 `claude`，並在詢問時核准 "ariq" MCP server。
+node scripts/cli.mjs doctor    --host claude --scope project --target /path/to/your-project --host-cli "$(command -v claude)"
 ```
 
 > 不帶參數執行 `ariq` / `node scripts/cli.mjs` 仍會啟動 stdio MCP 伺服器。既有設定、遭修改檔案、符號連結與非 ARIQ 管理的同名 `ariq` 項目**絕不**覆寫。詳情與各宿主觸發方式見 [docs/scoped-installation.md](./docs/scoped-installation.md)。

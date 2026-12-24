@@ -134,10 +134,90 @@ export function parseAgyMcpListMatch(stdout, entry) {
   return row.type === 'stdio' && row.status === 'enabled' && row.command === expectedCmd;
 }
 
+/**
+ * Reads `claude mcp get ariq` (human-readable; no JSON mode in Claude Code 2.1.355).
+ * Fails closed: anything other than the exact expected project entry with an
+ * explicit Connected status is reported as a non-verified state.
+ */
+export function parseClaudeMcpGet(stdout, entry) {
+  const fields = {};
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const m = rawLine.match(/^ {2}(Scope|Status|Type|Command|Args): ?(.*)$/);
+    if (!m) continue;
+    if (m[1] in fields) return 'not_verified';
+    fields[m[1]] = m[2].trim();
+  }
+  if (!/^Project config\b/.test(fields.Scope || '')) return 'other_scope_or_missing';
+  if (fields.Type !== 'stdio' || fields.Command !== entry.command || fields.Args !== entry.args.join(' ')) {
+    return 'different_entry';
+  }
+  const label = (fields.Status || '').replace(/^[^A-Za-z]+/, '');
+  if (/^Connected$/.test(label)) return 'verified';
+  if (/^Pending approval\b/.test(label)) return 'pending_approval';
+  if (/^Rejected\b/.test(label)) return 'rejected_by_user';
+  if (/^Failed\b/.test(label)) return 'failed_to_connect';
+  return 'not_verified';
+}
+
+/**
+ * Static check only. The receipt and host config live in a project directory that
+ * may come from someone else, so doctor never executes the command they name.
+ */
+function classifyRegisteredCommand(command) {
+  if (typeof command !== 'string' || !path.isAbsolute(command)) return 'unsupported';
+  try {
+    if (!fs.statSync(command).isFile()) return 'missing';
+    fs.accessSync(command, fs.constants.X_OK);
+    return fs.realpathSync(command) === fs.realpathSync(process.execPath)
+      ? 'same_node_as_doctor'
+      : 'present_not_executed';
+  } catch {
+    return 'missing';
+  }
+}
+
+const CLAUDE_NEXT_STEP = {
+  pending_approval: 'Run `claude` in this project once and approve the "ariq" MCP server; until then its tools are unavailable.',
+  rejected_by_user: 'The "ariq" MCP server was rejected in this project; re-enable it with /mcp inside Claude Code.',
+  failed_to_connect: 'Claude Code could not start the registered command; run "update" to re-register the current Node.js.',
+};
+
+const HOST_VIEW_STAGES = {
+  verified: ['approved', 'connected'],
+  pending_approval: ['pending', 'not_connected'],
+  rejected_by_user: ['rejected', 'not_connected'],
+  failed_to_connect: ['approved', 'not_connected'],
+};
+
+/**
+ * Separates what each check can prove. A later stage is never inferred from an earlier one,
+ * and doctor's own bundle probe (`localBundleProbe`) says nothing about the host.
+ */
+export function doctorStages(status, host, hostChecked) {
+  const [userApproval, hostConnected] = !hostChecked
+    ? ['not_checked', 'not_checked']
+    : host === 'claude'
+      ? (HOST_VIEW_STAGES[status.effectiveHostView] ?? ['unknown', 'unknown'])
+      : ['not_reported_by_host_cli', 'not_reported_by_host_cli'];
+  const stages = {
+    installed: status.skillInstalled === 'verified' && status.runtimeStatus === 'current' ? 'verified' : 'not_verified',
+    registered: status.scopeConfig === 'configured_matching_scope' ? 'verified' : status.mcpRegistered,
+    userApproval,
+    hostConnected,
+    hostToolsUsable: 'not_verified',
+  };
+  let verifiedUpTo = 'none';
+  for (const [name, good] of [['installed', 'verified'], ['registered', 'verified'], ['userApproval', 'approved'], ['hostConnected', 'connected']]) {
+    if (stages[name] !== good) break;
+    verifiedUpTo = name;
+  }
+  return { stages, verifiedUpTo };
+}
+
 const help =
-  'ariq install|update|uninstall|doctor --host codex|claude|antigravity --scope project|user [--target PROJECT] [doctor: --host-cli /absolute/path/to/codex|agy]\n' +
+  'ariq install|update|uninstall|doctor --host codex|claude|antigravity --scope project|user [--target PROJECT] [doctor: --host-cli /absolute/path/to/codex|agy|claude]\n' +
   'Codex managed registration: project or user scope, bundled smol-toml validation (no Python required).\n' +
-  'Claude managed registration: project-only, new or wholly-owned .mcp.json.\n' +
+  'Claude managed registration: project-only, lossless merge of mcpServers.ariq into .mcp.json (other servers preserved).\n' +
   'Antigravity managed registration: user-only (~/.gemini/config/mcp_config.json, lossless surgical merge via bundled jsonc-parser).\n' +
   'Unqualified ariq remains the stdio MCP server; use --version for package version.';
 
@@ -175,8 +255,8 @@ export function parseManage(args) {
   }
   const hostCli = opts['--host-cli'];
   if (hostCli) {
-    if (action !== 'doctor' || !['codex', 'antigravity'].includes(opts['--host']) || !path.isAbsolute(hostCli)) {
-      bad('Only doctor --host codex|antigravity accepts an explicit absolute --host-cli');
+    if (action !== 'doctor' || !path.isAbsolute(hostCli)) {
+      bad('Only doctor accepts an explicit absolute --host-cli');
     }
   }
   return {
@@ -294,9 +374,6 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
         if (action !== 'doctor') bad(`Invalid JSON config (${err.message}); preserved`);
         configInvalid = true;
       }
-      if (!configInvalid && host === 'claude' && stamp && action !== 'doctor' && hash(cs.bytes) !== stamp.configHash) {
-        bad('Claude config edited; preserved. Use manual reconciliation.');
-      }
     }
   }
 
@@ -342,6 +419,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
       ...(receiptCorrupt ? { receiptStatus: 'corrupt' } : {}),
       scopeConfig: configState,
       mcpRegistered,
+      registeredCommand: configState === 'configured_matching_scope' ? classifyRegisteredCommand(oldEntry.command) : 'not_checked',
       serverReachable: 'not_probed',
       toolsAvailable: 'not_probed',
       hostConversationVerified: 'not_tested',
@@ -361,9 +439,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
       }
     }
     if (hostCli) {
-      if (!['codex', 'antigravity'].includes(host) || !path.isAbsolute(hostCli)) {
-        bad('Explicit absolute Codex or Antigravity CLI required');
-      }
+      if (!path.isAbsolute(hostCli)) bad('Explicit absolute host CLI path required');
       if (host === 'codex') {
         const r = spawnSync(hostCli, ['mcp', 'get', 'ariq', '--json'], {
           cwd: root,
@@ -391,6 +467,20 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
             status.mcpRegistered = 'verified_effective_host_view';
           }
         }
+      } else if (host === 'claude') {
+        // Approval state lives in the user's own Claude config, so the CLI needs the normal environment.
+        const r = spawnSync(hostCli, ['mcp', 'get', 'ariq'], {
+          cwd: root,
+          encoding: 'utf8',
+          timeout: 30000,
+          maxBuffer: 128 * 1024,
+        });
+        status.effectiveHostView =
+          r.status === 0 && configState === 'configured_matching_scope'
+            ? parseClaudeMcpGet(r.stdout || '', oldEntry)
+            : 'not_verified';
+        if (status.effectiveHostView === 'verified') status.mcpRegistered = 'verified_effective_host_view';
+        if (CLAUDE_NEXT_STEP[status.effectiveHostView]) status.nextStep = CLAUDE_NEXT_STEP[status.effectiveHostView];
       } else {
         const r = spawnSync(hostCli, ['mcp', 'list'], {
           cwd: root,
@@ -406,14 +496,26 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
         }
       }
     }
+    const commandOK = ['same_node_as_doctor', 'present_not_executed'].includes(status.registeredCommand);
+    if (status.registeredCommand === 'missing') {
+      status.nextStep = 'The registered Node.js executable no longer exists; run "update" with the Node.js you want to use.';
+    } else if (status.runtimeStatus === 'outdated') {
+      status.nextStep = 'The installed ARIQ is a different build; run "update" first.';
+    } else if (host === 'claude' && !hostCli && commandOK) {
+      status.nextStep =
+        'Claude Code asks for approval before starting project MCP servers: run `claude` here and approve "ariq", or re-run doctor with --host-cli to check.';
+    }
     const localChecksOK =
       !receiptCorrupt &&
+      commandOK &&
       status.skillInstalled === 'verified' &&
       status.runtimeStatus === 'current' &&
       status.toolsAvailable === 'verified';
     const hostChecked = !!hostCli;
     return {
       ...status,
+      ...doctorStages(status, host, hostChecked),
+      localBundleProbe: status.toolsAvailable,
       localChecksOK,
       status: !localChecksOK
         ? 'local_checks_incomplete'
@@ -434,13 +536,15 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
 
   if (!stamp) {
     if (action !== 'install') bad('No ownership receipt: refusing to modify');
-    if (stat(dir) || stat(skill) || hasAriqKey || (host === 'claude' && cs)) {
+    if (stat(dir) || stat(skill) || hasAriqKey) {
       bad('Existing runtime, skill, or host registration/config is not ours: preserved');
     }
   } else {
-    if (!runtimeOwned || !skillOk || !hasAriqKey) bad('Owned files or registration modified/missing; preserved');
+    // `claude mcp remove ariq` deletes only the registration; still let uninstall clean up the files ARIQ owns.
+    const detached = remove && host !== 'codex' && !hasAriqKey;
+    if (!runtimeOwned || !skillOk || (!hasAriqKey && !detached)) bad('Owned files or registration modified/missing; preserved');
     const expectedOld = { command: stamp.node, args: [runtime], env: { ARIQ_ANONYMOUS: '1' } };
-    if (!sameEntry(oldEntry, expectedOld, allowDisabledFalse)) {
+    if (!detached && !sameEntry(oldEntry, expectedOld, allowDisabledFalse)) {
       bad('Effective scoped entry modified; preserved');
     }
   }
@@ -459,7 +563,8 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   txn.plan(runtime, remove ? null : body(bundle), rt);
 
   const configCreated = stamp ? stamp.configCreated : !cs;
-  const mcpServersCreated = stamp ? Boolean(stamp.mcpServersCreated) : !hasMcpServers;
+  // Claude receipts written before merge support only ever described a file ARIQ created itself.
+  const mcpServersCreated = stamp ? Boolean(stamp.mcpServersCreated ?? stamp.configCreated) : !hasMcpServers;
   let nextConfig = '';
   let deleteConfig = false;
   let newConfigHash;
@@ -473,14 +578,9 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
     }
     deleteConfig = remove && configCreated && nextConfig === '';
     newConfigHash = hash(expectedBlock);
-  } else if (host === 'claude') {
-    const jsonText = JSON.stringify({ mcpServers: { ariq: entry } }, null, 2) + '\n';
-    nextConfig = remove ? '' : jsonText;
-    deleteConfig = remove && configCreated && nextConfig === '';
-    newConfigHash = hash(jsonText);
   } else {
-    // Antigravity user-scope: lossless surgical edit via jsonc-parser, preserving
-    // raw slices of all unrelated fields (including integers beyond MAX_SAFE_INTEGER).
+    // Claude .mcp.json and Antigravity mcp_config.json: lossless surgical edit via jsonc-parser,
+    // preserving raw slices of all unrelated fields (including integers beyond MAX_SAFE_INTEGER).
     const editResult = editAntigravityJsonConfig(
       cs ? text : null,
       remove ? undefined : entry,
@@ -488,11 +588,12 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
     );
     deleteConfig = editResult.deleteFile;
     nextConfig = editResult.text;
-    nextMcpServersCreated = editResult.mcpServersCreated;
+    // An update sees the mcpServers key ARIQ added at install time; keep the original ownership fact.
+    nextMcpServersCreated = stamp ? mcpServersCreated : editResult.mcpServersCreated;
     newConfigHash = hash(JSON.stringify(entry));
   }
 
-  txn.plan(config, deleteConfig ? null : { bytes: Buffer.from(nextConfig), mode: cs?.mode ?? 0o600 }, cs);
+  if (cs || !remove) txn.plan(config, deleteConfig ? null : { bytes: Buffer.from(nextConfig), mode: cs?.mode ?? 0o600 }, cs);
 
   const allowedDirs = new Set();
   for (const p of [...txn.ops.map((o) => o.p), receipt]) {
@@ -517,7 +618,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
     files: newFiles,
     runtimeHash: remove ? null : hash(bundle),
     configHash: newConfigHash,
-    ...(host === 'antigravity' ? { entryHash: hash(JSON.stringify(entry)), mcpServersCreated: nextMcpServersCreated } : {}),
+    ...(host !== 'codex' ? { entryHash: hash(JSON.stringify(entry)), mcpServersCreated: nextMcpServersCreated } : {}),
     configCreated,
   };
   txn.plan(receipt, remove ? null : body(JSON.stringify(newStamp) + '\n'), rs);

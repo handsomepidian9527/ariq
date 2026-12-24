@@ -30,7 +30,8 @@ export class InvalidRepoPathError extends Error {
   }
 }
 
-const OWNER = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
+// Legacy accounts may end in a hyphen (for example `bk201-`); new ones cannot.
+const OWNER = /^[a-z0-9][a-z0-9-]{0,38}$/;
 const NAME = /^(?!\.\.?$)[a-z0-9._-]{1,100}$/;
 const REF_NAME = /^[A-Za-z0-9._\/-]{1,200}$/;
 

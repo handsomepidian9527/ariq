@@ -3,7 +3,7 @@
  * round-robin multi-query merging, per-query status distinction, and zero star-count cutoffs.
  */
 
-import { mergeResultsWithStats, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
+import { mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
@@ -16,6 +16,32 @@ import {
 
 const MAX_QUERIES = 15;
 const RESULTS_PER_QUERY = 10;
+const RELAXED_WORDS = 3;
+const MAX_RELAXED_QUERIES = 3;
+/** One page of this size costs the same single request as a page of five. */
+const RELAXED_FETCH = 20;
+const FILLER_WORDS = new Set(['a', 'an', 'and', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
+
+/**
+ * GitHub repository search requires every word to match, so a natural 5-word query is
+ * usually empty. Returns a shorter variant, or null when shortening would not be a
+ * faithful broadening (already short, quoted, qualified, or boolean).
+ */
+export function relaxQuery(query: string): string | null {
+  if (/[":()]/.test(query)) return null;
+  const words = query.trim().split(/\s+/);
+  if (words.length <= RELAXED_WORDS || words.some((w) => /^(AND|OR|NOT)$/.test(w) || w.startsWith('-'))) return null;
+  return words.slice(0, RELAXED_WORDS).join(' ');
+}
+
+const mentions = (c: Candidate, term: string): boolean =>
+  `${c.name} ${c.description ?? ''} ${c.topics.join(' ')}`.toLowerCase().includes(term.toLowerCase());
+
+/** Puts candidates whose metadata mentions more of the dropped words first; ties keep GitHub's order. */
+export function rankByDroppedTerms(candidates: Candidate[], droppedTerms: string[]): Candidate[] {
+  const score = new Map(candidates.map((c) => [c, droppedTerms.filter((t) => mentions(c, t)).length]));
+  return [...candidates].sort((a, b) => score.get(b)! - score.get(a)!);
+}
 
 export interface QueryOutcome {
   query: string;
@@ -23,6 +49,16 @@ export interface QueryOutcome {
   resultCount: number;
   message?: string;
   resetAt?: string;
+  /** One automatic broader retry after `empty`; `status`/`resultCount` above still describe the original query. */
+  relaxed?: {
+    query: string;
+    /** Words of the original query that the retry did not require. */
+    droppedTerms: string[];
+    /** Dropped words that no returned candidate's name, description, or topics mention. */
+    unmatchedTerms: string[];
+    status: SourceStatus;
+    resultCount: number;
+  };
 }
 
 export interface SearchReposResult {
@@ -40,14 +76,14 @@ export interface SearchReposResult {
 
 export async function searchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number },
+  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean },
 ): Promise<SearchReposResult> {
   return deps.budget.withActiveSpan(() => runSearchRepos(deps, input));
 }
 
 async function runSearchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number },
+  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean },
 ): Promise<SearchReposResult> {
   const { source, budget } = deps;
   const scope = budget.beginCall();
@@ -124,7 +160,9 @@ async function runSearchRepos(
             query,
             status: 'empty',
             resultCount: 0,
-            message: 'No public GitHub repositories matched this query (does not prove none exist).',
+            message: relaxQuery(query)
+              ? 'No public GitHub repository matched every word of this query (does not prove none exist). Retry with 2-3 words.'
+              : 'No public GitHub repositories matched this query (does not prove none exist).',
           };
         } else {
           queryOutcomes[index] = {
@@ -170,6 +208,52 @@ async function runSearchRepos(
       }
     }),
   );
+
+  if (input.relaxEmpty) {
+    const tried = new Set(pending.map((p) => p.query.toLowerCase()));
+    const retries: Array<{ index: number; query: string; droppedTerms: string[] }> = [];
+    for (const { index, query } of dispatchable) {
+      // Only a completed search with zero hits qualifies; failed, limited, or partial searches never do.
+      const shorter = queryOutcomes[index]?.status === 'empty' ? relaxQuery(query) : null;
+      if (!shorter || !validateSearchQuery(shorter).allowed || tried.has(shorter.toLowerCase())) continue;
+      if (retries.length >= Math.min(MAX_RELAXED_QUERIES, budget.remainingRequests()) || budget.isTimeExceeded(scope)) break;
+      tried.add(shorter.toLowerCase());
+      retries.push({ index, query: shorter, droppedTerms: query.trim().split(/\s+/).slice(RELAXED_WORDS).filter((w) => !FILLER_WORDS.has(w.toLowerCase())) });
+    }
+    await Promise.all(
+      retries.map(async ({ index, query, droppedTerms }) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), Math.max(100, budget.remainingDurationMs()));
+        let status: SourceStatus = 'failed';
+        let found: Awaited<ReturnType<RepositorySource['search']>> = [];
+        try {
+          let partial = false;
+          found = await runMetered(budget, scope, controller.signal, (opts) =>
+            source.search(query, RELAXED_FETCH, { ...opts, onPartialSearch: () => { partial = true; } }),
+          );
+          found = rankByDroppedTerms(found, droppedTerms).slice(0, perQuery);
+          status = partial ? 'partial' : found.length ? 'ok' : 'empty';
+        } catch (error) {
+          if (error instanceof RequestBudgetError) status = 'budget_capped';
+          else if (error instanceof SourceRateLimitedError) status = 'rate_limited';
+        } finally {
+          clearTimeout(timer);
+        }
+        // Without candidates there is nothing to compare, so do not imply that the terms were checked.
+        const unmatchedTerms = found.length ? droppedTerms.filter((t) => !found.some((c) => mentions(c, t))) : [];
+        queryOutcomes[index]!.relaxed = { query, droppedTerms, unmatchedTerms, status, resultCount: found.length };
+        // Relaxed leads rank after every original query in the round-robin merge.
+        if (found.length) batches.push({ index: trimmedQueries.length + index, query, candidates: found });
+      }),
+    );
+    if (retries.length) {
+      scope.addGap(
+        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms. Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and check every dropped requirement before recommending a candidate.`,
+      );
+      const unfinished = retries.filter(({ index }) => !['ok', 'empty'].includes(queryOutcomes[index]!.relaxed!.status)).length;
+      if (unfinished) scope.addGap(`${unfinished} broader retry(ies) did not complete; that is a failed lookup, not evidence of zero results.`);
+    }
+  }
 
   // Restore deterministic query order before round-robin merge.
   batches.sort((a, b) => a.index - b.index);
