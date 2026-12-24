@@ -25,6 +25,7 @@ Every factual claim in an ARIQ report must carry:
 ## Ranking, Absence & Requirement-Boundary Rules
 
 - Do **not** discard low-star repositories solely because of star count.
+- `ariq_search_repos` sorts a candidate last only for a reason named in `demotedFor` (`empty_shell`, `zero_size`, `archived_fork`, `undescribed_template`). These are metadata clues, not verdicts: a small, new, or badly described tool can trigger one. If the name or topic fits, inspect it anyway. Demoted candidates cut by the cap are listed in `candidateStats.demotedNotReturned`. `singleDayHistory` is shown for information and changes nothing.
 - Do **not** claim "nobody has built this." When empty, list the exact sources checked and queries run.
 - Always distinguish: `empty` vs `rate_limited` vs `failed` vs `not_configured` vs `degraded_unauthenticated` vs `privacy_rejected` vs `budget_capped`.
 - Always distinguish **User-confirmed requirements**, **Research findings**, **AI recommendations**, and **Unverified assumptions**. Never promote AI-proposed performance targets, specs, or timelines into user-confirmed requirements or acceptance criteria.

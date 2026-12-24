@@ -41,6 +41,9 @@ interface RepoJson {
   language?: string | null;
   default_branch?: string;
   open_issues_count?: number;
+  size?: number;
+  fork?: boolean;
+  is_template?: boolean;
 }
 
 interface SearchReposJson {
@@ -548,6 +551,10 @@ function toCandidate(raw: RepoJson): Candidate {
     language: raw.language ?? null,
     ...(raw.default_branch ? { defaultBranch: raw.default_branch } : {}),
     ...(typeof raw.open_issues_count === 'number' ? { openIssuesAndPrs: raw.open_issues_count } : {}),
+    ...(raw.created_at ? { createdAt: raw.created_at } : {}),
+    ...(typeof raw.size === 'number' ? { sizeKb: raw.size } : {}),
+    ...(raw.fork === true ? { fork: true } : {}),
+    ...(raw.is_template === true ? { isTemplate: true } : {}),
   };
 }
 

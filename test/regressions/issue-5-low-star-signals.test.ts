@@ -1,0 +1,76 @@
+import {describe, expect, it} from 'vitest';
+import {searchRepos} from '../../src/application/search-repos.ts';
+import {BudgetTracker} from '../../src/domain/budget.ts';
+import {demotionReasons, hasSingleDayHistory, mergeResultsWithStats, type Candidate} from '../../src/domain/candidate.ts';
+import {DEPTH_PRESETS} from '../../src/domain/depth.ts';
+import {parseRepoName} from '../../src/domain/repo-name.ts';
+import {GitHubRestSource} from '../../src/infrastructure/github/github-rest-source.ts';
+
+/** GitHub search items as the API returns them, reduced to the fields that matter. */
+const item = (full_name: string, extra: Record<string, unknown> = {}) => ({
+  full_name, html_url: `https://github.com/${full_name}`, description: 'Reads water meters from a camera', stargazers_count: 0,
+  created_at: '2025-01-01T00:00:00Z', pushed_at: '2025-06-01T00:00:00Z', license: {spdx_id: 'MIT'}, topics: [], archived: false,
+  language: 'Python', default_branch: 'main', open_issues_count: 0, size: 120, fork: false, is_template: false, ...extra,
+});
+const useful = item('solo/meter-reader', {stargazers_count: 2});
+const newTool = item('solo/one-evening', {stargazers_count: 1, created_at: '2025-06-01T00:00:00Z', pushed_at: '2025-06-01T09:00:00Z', license: null});
+const emptyTemplate = item('org/starter', {stargazers_count: 40, is_template: true, description: null});
+const goodTemplate = item('org/documented-template', {is_template: true});
+const archivedFork = item('copy/meter-reader', {stargazers_count: 900, fork: true, archived: true});
+const activeFork = item('team/meter-reader', {fork: true});
+const archivedOriginal = item('old/meter', {archived: true});
+const zeroSize = item('someone/idea', {size: 0});
+const shell = item('someone/untitled', {description: null, size: 3});
+
+const run = async (items: unknown[], limits = {}) => {
+  let requests = 0;
+  const source = new GitHubRestSource({version: 'test', fetch: (async () => { requests += 1; return new Response(JSON.stringify({items}), {status: 200}); }) as typeof fetch});
+  const budget = new BudgetTracker('standard', {...DEPTH_PRESETS.standard, ...limits});
+  return {result: await searchRepos({source, budget}, {queries: ['water meter']}), requests};
+};
+
+describe('issue 5: low-star discovery with explained demotion', () => {
+  it('keeps small real tools above empty templates, shells, and archived forks, whatever their stars', async () => {
+    const {result, requests} = await run([archivedFork, emptyTemplate, zeroSize, shell, useful, newTool]);
+    expect(result.candidates.map(c => c.name)).toEqual([
+      'solo/meter-reader', 'solo/one-evening', 'copy/meter-reader', 'org/starter', 'someone/idea', 'someone/untitled',
+    ]);
+    expect(requests).toBe(1);
+  });
+
+  it('names the reason on every demoted candidate and nowhere else', async () => {
+    const {result} = await run([archivedFork, emptyTemplate, zeroSize, shell, useful, goodTemplate, activeFork, archivedOriginal]);
+    const reasons = Object.fromEntries(result.candidates.map(c => [c.name, c.demotedFor]));
+    expect(reasons).toEqual({
+      'copy/meter-reader': ['archived_fork'], 'org/starter': ['undescribed_template'], 'someone/idea': ['zero_size'], 'someone/untitled': ['empty_shell'],
+      'solo/meter-reader': undefined, 'org/documented-template': undefined, 'team/meter-reader': undefined, 'old/meter': undefined,
+    });
+    expect(result.candidateStats.demotedCount).toBe(4);
+    expect(result.gaps.join(' ')).toMatch(/Sorted 4 candidate\(s\) last/);
+  });
+
+  it('lists demoted candidates that the cap removed, so nothing disappears silently', async () => {
+    const {result} = await run([shell, archivedFork, useful, newTool], {maxCandidates: 2});
+    expect(result.candidates.map(c => c.name)).toEqual(['solo/meter-reader', 'solo/one-evening']);
+    expect(result.candidateStats.demotedNotReturned).toEqual([
+      {name: 'someone/untitled', reasons: ['empty_shell']}, {name: 'copy/meter-reader', reasons: ['archived_fork']},
+    ]);
+    expect(result.gaps.join(' ')).toContain('demotedNotReturned');
+  });
+
+  it('shows single-day history without changing the order', async () => {
+    const {result} = await run([newTool, useful]);
+    expect(result.candidates.map(c => [c.name, c.singleDayHistory])).toEqual([['solo/one-evening', true], ['solo/meter-reader', undefined]]);
+  });
+
+  it('never demotes for stars alone or for metadata that is missing', () => {
+    const bare: Candidate = {
+      name: parseRepoName('a/b'), url: 'https://github.com/a/b', description: 'A tool', stars: 0, pushedAt: '2025-01-01T00:00:00Z',
+      license: null, topics: [], archived: false, language: null,
+    };
+    expect(demotionReasons(bare)).toEqual([]);
+    expect(hasSingleDayHistory(bare)).toBe(false);
+    const order = (stars: number[]) => mergeResultsWithStats([{query: 'q', candidates: stars.map((n, i) => ({...bare, name: parseRepoName(`a/r${i}`), stars: n}))}], 9).candidates.map(c => c.name);
+    expect(order([0, 5000, 2])).toEqual(['a/r0', 'a/r1', 'a/r2']);
+  });
+});
