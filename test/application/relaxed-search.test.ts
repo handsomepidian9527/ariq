@@ -72,6 +72,14 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     }
   });
 
+  it('skips filler words when shortening, and never shortens to a single word', () => {
+    const query = 'a tool for reading manga offline on ipad';
+    expect(relaxQuery(query)).toBe('tool reading manga');
+    expect(extractDroppedTerms(query)).toEqual(['offline', 'ipad']);
+    expect(relaxQuery('The best way to backup postgres')).toBe('best way backup');
+    expect(relaxQuery('a tool for the')).toBeNull();
+  });
+
   it('recovers leads, keeps the original query empty, and discloses the broader query', async () => {
     const { source, requests } = arrange();
     const budget = standard();
