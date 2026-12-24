@@ -1,0 +1,1252 @@
+[
+ {
+  "task": "H01",
+  "arms": {
+   "K": [
+    "java library scraping",
+    "library scraping websites",
+    "java library"
+   ],
+   "A": [
+    "java web scraping",
+    "java scraper library",
+    "java web crawler"
+   ],
+   "B": [
+    "html parser java",
+    "headless browser",
+    "crawl framework"
+   ],
+   "M": [
+    "java web scraping",
+    "java scraper library",
+    "html parser java"
+   ]
+  }
+ },
+ {
+  "task": "H02",
+  "arms": {
+   "K": [
+    "firefox extension automatically",
+    "extension automatically globally",
+    "firefox extension"
+   ],
+   "A": [
+    "google redirect remover",
+    "firefox google tracking links",
+    "clean google urls extension"
+   ],
+   "B": [
+    "url cleaner",
+    "userscript link",
+    "tracking protection"
+   ],
+   "M": [
+    "google redirect remover",
+    "firefox google tracking links",
+    "url cleaner"
+   ]
+  }
+ },
+ {
+  "task": "H03",
+  "arms": {
+   "K": [
+    "general-purpose database gui",
+    "database gui cataloging",
+    "general-purpose database"
+   ],
+   "A": [
+    "sqlite gui catalog",
+    "personal database gui",
+    "collection catalog software"
+   ],
+   "B": [
+    "database browser",
+    "no-code database",
+    "personal information manager"
+   ],
+   "M": [
+    "sqlite gui catalog",
+    "personal database gui",
+    "database browser"
+   ]
+  }
+ },
+ {
+  "task": "H04",
+  "arms": {
+   "K": [
+    "ubuntu firewall block",
+    "firewall block allow",
+    "ubuntu firewall"
+   ],
+   "A": [
+    "linux application firewall",
+    "ubuntu firewall gui",
+    "per application firewall"
+   ],
+   "B": [
+    "outbound connection monitor",
+    "egress filtering desktop",
+    "network sandbox"
+   ],
+   "M": [
+    "linux application firewall",
+    "ubuntu firewall gui",
+    "outbound connection monitor"
+   ]
+  }
+ },
+ {
+  "task": "H05",
+  "arms": {
+   "K": [
+    "framework library managing",
+    "library managing dependencies",
+    "framework library"
+   ],
+   "A": [
+    "data pipeline dependencies",
+    "workflow dependency management",
+    "data processing build system"
+   ],
+   "B": [
+    "workflow engine",
+    "makefile alternative",
+    "data version control"
+   ],
+   "M": [
+    "data pipeline dependencies",
+    "workflow dependency management",
+    "workflow engine"
+   ]
+  }
+ },
+ {
+  "task": "H06",
+  "arms": {
+   "K": [
+    "library parsing golang",
+    "parsing golang stack",
+    "library parsing"
+   ],
+   "A": [
+    "goroutine stack trace parser",
+    "goroutine leak detection",
+    "golang stack parser"
+   ],
+   "B": [
+    "panic parser",
+    "goroutine profiling",
+    "test leak checker"
+   ],
+   "M": [
+    "goroutine stack trace parser",
+    "goroutine leak detection",
+    "panic parser"
+   ]
+  }
+ },
+ {
+  "task": "H07",
+  "arms": {
+   "K": [
+    "text editors let",
+    "editors let view",
+    "text editors"
+   ],
+   "A": [
+    "multiple files single view editor",
+    "edit multiple files one buffer",
+    "scrivener alternative"
+   ],
+   "B": [
+    "multibuffer",
+    "markdown writing project",
+    "text transclusion"
+   ],
+   "M": [
+    "multiple files single view editor",
+    "edit multiple files one buffer",
+    "multibuffer"
+   ]
+  }
+ },
+ {
+  "task": "H08",
+  "arms": {
+   "K": [
+    "digital avatar create",
+    "avatar create voice",
+    "digital avatar"
+   ],
+   "A": [
+    "voice cloning",
+    "text to speech voice clone",
+    "clone voice few samples"
+   ],
+   "B": [
+    "speech synthesis",
+    "voice conversion",
+    "speaker embedding"
+   ],
+   "M": [
+    "voice cloning",
+    "text to speech voice clone",
+    "speech synthesis"
+   ]
+  }
+ },
+ {
+  "task": "H09",
+  "arms": {
+   "K": [
+    "library tells country",
+    "tells country phone",
+    "library tells"
+   ],
+   "A": [
+    "phone number country",
+    "phone number parser library",
+    "phone number lookup offline"
+   ],
+   "B": [
+    "libphonenumber",
+    "phone validation",
+    "country calling codes"
+   ],
+   "M": [
+    "phone number country",
+    "phone number parser library",
+    "libphonenumber"
+   ]
+  }
+ },
+ {
+  "task": "H10",
+  "arms": {
+   "K": [
+    "cross platform mobile",
+    "platform mobile advertising",
+    "cross platform"
+   ],
+   "A": [
+    "cordova ads plugin",
+    "mobile advertising sdk cross platform",
+    "cordova admob windows"
+   ],
+   "B": [
+    "ad mediation",
+    "hybrid app monetization",
+    "in-app advertising"
+   ],
+   "M": [
+    "cordova ads plugin",
+    "mobile advertising sdk cross platform",
+    "ad mediation"
+   ]
+  }
+ },
+ {
+  "task": "H11",
+  "arms": {
+   "K": [
+    "ocr recognize tables",
+    "recognize tables",
+    "ocr recognize"
+   ],
+   "A": [
+    "ocr table recognition",
+    "table extraction scanned pdf",
+    "image table to html"
+   ],
+   "B": [
+    "document layout analysis",
+    "table structure recognition",
+    "pdf data extraction"
+   ],
+   "M": [
+    "ocr table recognition",
+    "table extraction scanned pdf",
+    "document layout analysis"
+   ]
+  }
+ },
+ {
+  "task": "H12",
+  "arms": {
+   "K": [
+    "better pc camera",
+    "pc camera",
+    "better pc"
+   ],
+   "A": [
+    "webcam app windows",
+    "webcam software features",
+    "camera app windows 10"
+   ],
+   "B": [
+    "virtual camera",
+    "video effects webcam",
+    "streaming studio"
+   ],
+   "M": [
+    "webcam app windows",
+    "webcam software features",
+    "virtual camera"
+   ]
+  }
+ },
+ {
+  "task": "H13",
+  "arms": {
+   "K": [
+    "window floating utility",
+    "floating utility mac",
+    "window floating"
+   ],
+   "A": [
+    "always on top mac",
+    "float window macos",
+    "window on top utility mac"
+   ],
+   "B": [
+    "window manager macos",
+    "picture in picture mac",
+    "hammerspoon"
+   ],
+   "M": [
+    "always on top mac",
+    "float window macos",
+    "window manager macos"
+   ]
+  }
+ },
+ {
+  "task": "H14",
+  "arms": {
+   "K": [
+    "http request logs",
+    "request logs collector",
+    "http request"
+   ],
+   "A": [
+    "rails http request logger",
+    "log outgoing http requests ruby",
+    "http request log gem"
+   ],
+   "B": [
+    "http instrumentation",
+    "faraday middleware",
+    "debugging proxy"
+   ],
+   "M": [
+    "rails http request logger",
+    "log outgoing http requests ruby",
+    "http instrumentation"
+   ]
+  }
+ },
+ {
+  "task": "H15",
+  "arms": {
+   "K": [
+    "c c++ library",
+    "c++ library non-intrusive",
+    "c c++"
+   ],
+   "A": [
+    "c++ configuration web ui",
+    "c++ config library variables",
+    "runtime configuration c++ web"
+   ],
+   "B": [
+    "embedded web server c++",
+    "immediate mode gui",
+    "remote variable tuning"
+   ],
+   "M": [
+    "c++ configuration web ui",
+    "c++ config library variables",
+    "embedded web server c++"
+   ]
+  }
+ },
+ {
+  "task": "H16",
+  "arms": {
+   "K": [
+    "compiler b language",
+    "b language",
+    "compiler b"
+   ],
+   "A": [
+    "b compiler",
+    "b language compiler linux",
+    "b programming language"
+   ],
+   "B": [
+    "bcpl",
+    "historical compiler",
+    "retro programming language"
+   ],
+   "M": [
+    "b compiler",
+    "b language compiler linux",
+    "bcpl"
+   ]
+  }
+ },
+ {
+  "task": "H17",
+  "arms": {
+   "K": [
+    "alexandrescu vexing alligator",
+    "vexing alligator allocator",
+    "alexandrescu vexing"
+   ],
+   "A": [
+    "composable allocator c++",
+    "alexandrescu allocator",
+    "c++ memory allocator library"
+   ],
+   "B": [
+    "policy based allocator",
+    "memory pool c++",
+    "allocator building blocks"
+   ],
+   "M": [
+    "composable allocator c++",
+    "alexandrescu allocator",
+    "policy based allocator"
+   ]
+  }
+ },
+ {
+  "task": "H18",
+  "arms": {
+   "K": [
+    "midi library stm32",
+    "library stm32",
+    "midi library"
+   ],
+   "A": [
+    "stm32 midi",
+    "midi library uart",
+    "stm32f4 midi din"
+   ],
+   "B": [
+    "midi parser embedded",
+    "serial midi arduino",
+    "synthesizer stm32"
+   ],
+   "M": [
+    "stm32 midi",
+    "midi library uart",
+    "midi parser embedded"
+   ]
+  }
+ },
+ {
+  "task": "H19",
+  "arms": {
+   "K": [
+    "open source dbms",
+    "source dbms similar",
+    "open source"
+   ],
+   "A": [
+    "foxpro alternative",
+    "open source database forms",
+    "data entry database application"
+   ],
+   "B": [
+    "xbase",
+    "rapid application development database",
+    "low code forms"
+   ],
+   "M": [
+    "foxpro alternative",
+    "open source database forms",
+    "xbase"
+   ]
+  }
+ },
+ {
+  "task": "H20",
+  "arms": {
+   "K": [
+    "local screen sharing",
+    "screen sharing",
+    "local screen"
+   ],
+   "A": [
+    "local screen sharing",
+    "lan screen share",
+    "screen sharing wifi"
+   ],
+   "B": [
+    "webrtc screen",
+    "remote desktop",
+    "vnc server"
+   ],
+   "M": [
+    "local screen sharing",
+    "lan screen share",
+    "webrtc screen"
+   ]
+  }
+ },
+ {
+  "task": "H21",
+  "arms": {
+   "K": [
+    "non-intrusive server monitoring",
+    "server monitoring",
+    "non-intrusive server"
+   ],
+   "A": [
+    "server monitoring lightweight",
+    "server status dashboard",
+    "self-hosted server monitoring"
+   ],
+   "B": [
+    "metrics collection agent",
+    "uptime monitor",
+    "system statistics web"
+   ],
+   "M": [
+    "server monitoring lightweight",
+    "server status dashboard",
+    "metrics collection agent"
+   ]
+  }
+ },
+ {
+  "task": "H22",
+  "arms": {
+   "K": [
+    "net health monitoring",
+    "health monitoring logging",
+    "net health"
+   ],
+   "A": [
+    ".net health monitoring",
+    ".net logging server",
+    "application error logging asp.net"
+   ],
+   "B": [
+    "structured logging server",
+    "exception tracking",
+    "health checks dashboard"
+   ],
+   "M": [
+    ".net health monitoring",
+    ".net logging server",
+    "structured logging server"
+   ]
+  }
+ },
+ {
+  "task": "H23",
+  "arms": {
+   "K": [
+    "fast react react-native",
+    "react react-native package",
+    "fast react"
+   ],
+   "A": [
+    "javascript linear algebra",
+    "react native matrix library",
+    "fast matrix javascript"
+   ],
+   "B": [
+    "webgl compute",
+    "webassembly matrix",
+    "tensor javascript"
+   ],
+   "M": [
+    "javascript linear algebra",
+    "react native matrix library",
+    "webgl compute"
+   ]
+  }
+ },
+ {
+  "task": "H24",
+  "arms": {
+   "K": [
+    "task queue system",
+    "queue system minimum-worker",
+    "task queue"
+   ],
+   "A": [
+    "task queue workers",
+    "job scheduler worker pool",
+    "distributed task queue"
+   ],
+   "B": [
+    "cluster scheduler",
+    "process supervisor",
+    "message broker workers"
+   ],
+   "M": [
+    "task queue workers",
+    "job scheduler worker pool",
+    "cluster scheduler"
+   ]
+  }
+ },
+ {
+  "task": "H25",
+  "arms": {
+   "K": [
+    "gratis secure end",
+    "secure end end",
+    "gratis secure"
+   ],
+   "A": [
+    "android backup encrypted",
+    "android app backup open source",
+    "encrypted phone backup"
+   ],
+   "B": [
+    "device sync self-hosted",
+    "root backup android",
+    "adb backup"
+   ],
+   "M": [
+    "android backup encrypted",
+    "android app backup open source",
+    "device sync self-hosted"
+   ]
+  }
+ },
+ {
+  "task": "H26",
+  "arms": {
+   "K": [
+    "open-source webmail client",
+    "webmail client alternative",
+    "open-source webmail"
+   ],
+   "A": [
+    "webmail client",
+    "self-hosted webmail",
+    "open source gmail alternative"
+   ],
+   "B": [
+    "mail server suite",
+    "imap web",
+    "groupware"
+   ],
+   "M": [
+    "webmail client",
+    "self-hosted webmail",
+    "mail server suite"
+   ]
+  }
+ },
+ {
+  "task": "H27",
+  "arms": {
+   "K": [
+    "java data structure",
+    "data structure store",
+    "java data"
+   ],
+   "A": [
+    "java spatial index",
+    "java geo point search",
+    "latitude longitude java library"
+   ],
+   "B": [
+    "r-tree",
+    "quadtree",
+    "geohash java"
+   ],
+   "M": [
+    "java spatial index",
+    "java geo point search",
+    "r-tree"
+   ]
+  }
+ },
+ {
+  "task": "H28",
+  "arms": {
+   "K": [
+    "headless browser java",
+    "browser java execute",
+    "headless browser"
+   ],
+   "A": [
+    "java headless browser",
+    "headless browser javascript java",
+    "java browser automation"
+   ],
+   "B": [
+    "webdriver",
+    "htmlunit",
+    "javafx webview"
+   ],
+   "M": [
+    "java headless browser",
+    "headless browser javascript java",
+    "webdriver"
+   ]
+  }
+ },
+ {
+  "task": "H29",
+  "arms": {
+   "K": [
+    "simple free book",
+    "free book library",
+    "simple free"
+   ],
+   "A": [
+    "library management system",
+    "small library book management",
+    "offline library software"
+   ],
+   "B": [
+    "integrated library system",
+    "book catalog",
+    "personal library manager"
+   ],
+   "M": [
+    "library management system",
+    "small library book management",
+    "integrated library system"
+   ]
+  }
+ },
+ {
+  "task": "H30",
+  "arms": {
+   "K": [
+    "open source pgp",
+    "source pgp key",
+    "open source"
+   ],
+   "A": [
+    "pgp key server",
+    "openpgp keyserver",
+    "private keyserver"
+   ],
+   "B": [
+    "web key directory",
+    "gpg key management",
+    "certificate directory"
+   ],
+   "M": [
+    "pgp key server",
+    "openpgp keyserver",
+    "web key directory"
+   ]
+  }
+ },
+ {
+  "task": "H31",
+  "arms": {
+   "K": [
+    "recomendation reverse-proxy count",
+    "reverse-proxy count hits",
+    "recomendation reverse-proxy"
+   ],
+   "A": [
+    "reverse proxy request count",
+    "endpoint hit counter kubernetes",
+    "http request metrics proxy"
+   ],
+   "B": [
+    "access log analyzer",
+    "service mesh metrics",
+    "prometheus exporter http"
+   ],
+   "M": [
+    "reverse proxy request count",
+    "endpoint hit counter kubernetes",
+    "access log analyzer"
+   ]
+  }
+ },
+ {
+  "task": "H32",
+  "arms": {
+   "K": [
+    "deduplication script runs",
+    "script runs both",
+    "deduplication script"
+   ],
+   "A": [
+    "duplicate file finder",
+    "deduplication script bash",
+    "find duplicate files command line"
+   ],
+   "B": [
+    "hardlink duplicates",
+    "filesystem deduplication",
+    "checksum shell script"
+   ],
+   "M": [
+    "duplicate file finder",
+    "deduplication script bash",
+    "hardlink duplicates"
+   ]
+  }
+ },
+ {
+  "task": "H33",
+  "arms": {
+   "K": [
+    "rss aggregator cron",
+    "aggregator cron downloading",
+    "rss aggregator"
+   ],
+   "A": [
+    "rss command line",
+    "rss downloader cron",
+    "rss feed aggregator cli"
+   ],
+   "B": [
+    "feed to email",
+    "feed fetcher",
+    "podcast downloader"
+   ],
+   "M": [
+    "rss command line",
+    "rss downloader cron",
+    "feed to email"
+   ]
+  }
+ },
+ {
+  "task": "H34",
+  "arms": {
+   "K": [
+    "open source flash",
+    "source flash player",
+    "open source"
+   ],
+   "A": [
+    "open source flash player",
+    "flash video player",
+    "flv player web"
+   ],
+   "B": [
+    "html5 video player",
+    "flash emulator",
+    "media player web"
+   ],
+   "M": [
+    "open source flash player",
+    "flash video player",
+    "html5 video player"
+   ]
+  }
+ },
+ {
+  "task": "H35",
+  "arms": {
+   "K": [
+    "java library transform",
+    "library transform math",
+    "java library"
+   ],
+   "A": [
+    "java math expression parser",
+    "java formula ast",
+    "math parser java"
+   ],
+   "B": [
+    "computer algebra java",
+    "parser generator",
+    "expression evaluation"
+   ],
+   "M": [
+    "java math expression parser",
+    "java formula ast",
+    "computer algebra java"
+   ]
+  }
+ },
+ {
+  "task": "H36",
+  "arms": {
+   "K": [
+    "ssh connect list",
+    "connect list ips",
+    "ssh connect"
+   ],
+   "A": [
+    "parallel ssh",
+    "ssh multiple hosts",
+    "run command many servers ssh"
+   ],
+   "B": [
+    "configuration management",
+    "cluster shell",
+    "terminal multiplexer broadcast"
+   ],
+   "M": [
+    "parallel ssh",
+    "ssh multiple hosts",
+    "configuration management"
+   ]
+  }
+ },
+ {
+  "task": "H37",
+  "arms": {
+   "K": [
+    "program download all",
+    "download all versions",
+    "program download"
+   ],
+   "A": [
+    "wayback machine downloader",
+    "download wayback versions",
+    "web archive download snapshots"
+   ],
+   "B": [
+    "web archiving",
+    "memento client",
+    "warc tools"
+   ],
+   "M": [
+    "wayback machine downloader",
+    "download wayback versions",
+    "web archiving"
+   ]
+  }
+ },
+ {
+  "task": "H38",
+  "arms": {
+   "K": [
+    "javascript library draw",
+    "library draw 2d",
+    "javascript library"
+   ],
+   "A": [
+    "javascript canvas pan zoom",
+    "2d shapes javascript library",
+    "svg pan zoom"
+   ],
+   "B": [
+    "scene graph canvas",
+    "vector graphics javascript",
+    "infinite canvas"
+   ],
+   "M": [
+    "javascript canvas pan zoom",
+    "2d shapes javascript library",
+    "scene graph canvas"
+   ]
+  }
+ },
+ {
+  "task": "H39",
+  "arms": {
+   "K": [
+    "java client webrtc",
+    "client webrtc janus",
+    "java client"
+   ],
+   "A": [
+    "janus gateway java client",
+    "java webrtc client",
+    "janus client"
+   ],
+   "B": [
+    "webrtc native java",
+    "sip client java",
+    "websocket signaling"
+   ],
+   "M": [
+    "janus gateway java client",
+    "java webrtc client",
+    "webrtc native java"
+   ]
+  }
+ },
+ {
+  "task": "H40",
+  "arms": {
+   "K": [
+    "reverse graph visualization",
+    "graph visualization",
+    "reverse graph"
+   ],
+   "A": [
+    "graph image recognition",
+    "image to graph structure",
+    "diagram recognition graphviz"
+   ],
+   "B": [
+    "optical graph recognition",
+    "flowchart detection",
+    "skeletonization graph"
+   ],
+   "M": [
+    "graph image recognition",
+    "image to graph structure",
+    "optical graph recognition"
+   ]
+  }
+ },
+ {
+  "task": "H41",
+  "arms": {
+   "K": [
+    "accurate de-duplicator image",
+    "de-duplicator image preview",
+    "accurate de-duplicator"
+   ],
+   "A": [
+    "duplicate image finder",
+    "similar image finder windows",
+    "image deduplication"
+   ],
+   "B": [
+    "perceptual hash",
+    "photo organizer",
+    "image similarity"
+   ],
+   "M": [
+    "duplicate image finder",
+    "similar image finder windows",
+    "perceptual hash"
+   ]
+  }
+ },
+ {
+  "task": "H42",
+  "arms": {
+   "K": [
+    "generic configurable android",
+    "configurable android share",
+    "generic configurable"
+   ],
+   "A": [
+    "android share url http",
+    "share menu android webhook",
+    "android share to api"
+   ],
+   "B": [
+    "android http shortcuts",
+    "bookmarklet",
+    "automation android intent"
+   ],
+   "M": [
+    "android share url http",
+    "share menu android webhook",
+    "android http shortcuts"
+   ]
+  }
+ },
+ {
+  "task": "H43",
+  "arms": {
+   "K": [
+    "keypass integration chrome",
+    "integration chrome",
+    "keypass integration"
+   ],
+   "A": [
+    "keepass chrome extension",
+    "keepass browser integration",
+    "keepass http"
+   ],
+   "B": [
+    "password manager extension",
+    "native messaging password",
+    "autofill credentials"
+   ],
+   "M": [
+    "keepass chrome extension",
+    "keepass browser integration",
+    "password manager extension"
+   ]
+  }
+ },
+ {
+  "task": "H44",
+  "arms": {
+   "K": [
+    "php front end",
+    "front end existing",
+    "php front"
+   ],
+   "A": [
+    "php git viewer",
+    "php git web interface",
+    "git repository browser php"
+   ],
+   "B": [
+    "source code browser",
+    "self-hosted git",
+    "repository viewer"
+   ],
+   "M": [
+    "php git viewer",
+    "php git web interface",
+    "source code browser"
+   ]
+  }
+ },
+ {
+  "task": "H45",
+  "arms": {
+   "K": [
+    "automatically inline both",
+    "inline both css",
+    "automatically inline"
+   ],
+   "A": [
+    "inline css javascript html",
+    "html inliner",
+    "single html file bundler"
+   ],
+   "B": [
+    "web page archiver",
+    "critical css",
+    "asset bundler data uri"
+   ],
+   "M": [
+    "inline css javascript html",
+    "html inliner",
+    "web page archiver"
+   ]
+  }
+ },
+ {
+  "task": "H46",
+  "arms": {
+   "K": [
+    "linux mint firewall",
+    "mint firewall manage",
+    "linux mint"
+   ],
+   "A": [
+    "linux application firewall",
+    "linux mint firewall gui",
+    "firewall per application linux"
+   ],
+   "B": [
+    "outbound connection monitor",
+    "network traffic per process",
+    "netfilter queue"
+   ],
+   "M": [
+    "linux application firewall",
+    "linux mint firewall gui",
+    "outbound connection monitor"
+   ]
+  }
+ },
+ {
+  "task": "H47",
+  "arms": {
+   "K": [
+    "android automatically send",
+    "automatically send incoming",
+    "android automatically"
+   ],
+   "A": [
+    "sms to url android",
+    "sms forwarder webhook",
+    "android sms gateway"
+   ],
+   "B": [
+    "android automation",
+    "sms api",
+    "notification forwarder"
+   ],
+   "M": [
+    "sms to url android",
+    "sms forwarder webhook",
+    "android automation"
+   ]
+  }
+ },
+ {
+  "task": "H48",
+  "arms": {
+   "K": [
+    "offline rag library",
+    "rag library android",
+    "offline rag"
+   ],
+   "A": [
+    "android rag offline",
+    "on-device rag",
+    "local llm documents android"
+   ],
+   "B": [
+    "vector search mobile",
+    "llm inference android",
+    "embedded semantic search"
+   ],
+   "M": [
+    "android rag offline",
+    "on-device rag",
+    "vector search mobile"
+   ]
+  }
+ },
+ {
+  "task": "H49",
+  "arms": {
+   "K": [
+    "drag drop html",
+    "drop html editor",
+    "drag drop"
+   ],
+   "A": [
+    "drag drop email editor",
+    "html email builder",
+    "newsletter editor open source"
+   ],
+   "B": [
+    "page builder",
+    "mjml",
+    "wysiwyg block editor"
+   ],
+   "M": [
+    "drag drop email editor",
+    "html email builder",
+    "page builder"
+   ]
+  }
+ },
+ {
+  "task": "H50",
+  "arms": {
+   "K": [
+    "gui-based measure distance",
+    "measure distance screen",
+    "gui-based measure"
+   ],
+   "A": [
+    "screen ruler linux",
+    "measure pixels screen",
+    "screen measurement tool"
+   ],
+   "B": [
+    "screenshot annotate linux",
+    "color picker ruler",
+    "on-screen magnifier"
+   ],
+   "M": [
+    "screen ruler linux",
+    "measure pixels screen",
+    "screenshot annotate linux"
+   ]
+  }
+ }
+]
