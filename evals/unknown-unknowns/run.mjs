@@ -18,19 +18,17 @@ async function search(q) {
     const complete = r.ok && !j.incomplete_results;
     if (!complete && attempt < 4) { const reset = Number(r.headers.get('x-ratelimit-reset')) * 1000 - Date.now(); await sleep(r.status === 403 || r.status === 429 ? Math.min(Math.max(reset, 5000), 70000) : 3000); continue; }
     // A failed or partial search is recorded as such and is never treated as an empty one.
-    db.searches[q] = {status: complete ? 'ok' : r.ok ? 'partial' : `failed_${r.status}`, total: j.total_count ?? null, repos: (j.items ?? []).map(i => ({name: i.full_name.toLowerCase(), topics: i.topics ?? []}))};
+    db.searches[q] = {attempts: attempt, status: complete ? 'ok' : r.ok ? 'partial' : `failed_${r.status}`, total: j.total_count ?? null, repos: (j.items ?? []).map(i => ({name: i.full_name.toLowerCase(), topics: i.topics ?? []}))};
     save(); return db.searches[q];
   }
 }
 async function readmeLinks(repo) {
-  if (db.readmes[repo]) return db.readmes[repo];
-  let body = null;
-  for (const f of ['README.md', 'readme.md', 'Readme.md', 'README.rst', 'README']) {
-    const r = await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/${f}`).catch(() => null);
-    if (r?.ok) { body = await r.text(); break; }
-  }
+  if (db.readmes[repo] && !db.readmes[repo].status.startsWith('failed')) return db.readmes[repo];
+  // One request per README, so that arm C stays within three. Other file names count as unavailable.
+  const r = await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/README.md`).catch(() => ({ok: false, status: 0}));
+  const body = r.ok ? await r.text() : null;
   const links = body === null ? [] : [...new Set([...body.matchAll(/github\.com\/([\w.-]+\/[\w.-]+)/gi)].map(m => m[1].toLowerCase().replace(/\.git$/, '').replace(/\.$/, '')))];
-  db.readmes[repo] = {status: body === null ? 'unavailable' : 'ok', links}; save(); return db.readmes[repo];
+  db.readmes[repo] = {status: r.ok ? 'ok' : r.status === 404 ? 'unavailable' : `failed_${r.status}`, links}; save(); return db.readmes[repo];
 }
 const GENERIC = new Set('hacktoberfest python python3 javascript typescript java php c cpp csharp go golang rust ruby swift kotlin nodejs node dotnet windows linux macos android ios library framework tool tools app awesome awesome-list open-source opensource free software'.split(' '));
 const pivots = (query, repos) => { // most frequent topics not already covered by the query's own words
@@ -40,8 +38,12 @@ const pivots = (query, repos) => { // most frequent topics not already covered b
 };
 for (const arm of arms) for (const {task, arms: planned} of plan) {
   const record = db.tasks[task] ??= {};
-  if (arm === 'P') {
-    const first = await search(planned.A[0]), extra = pivots(planned.A[0], first.repos);
+  if (arm === 'P' && record.P) { // already planned: the published results omit the topics it was planned from
+    for (const q of record.P) await search(q);
+  } else if (arm === 'P') {
+    const first = await search(planned.A[0]);
+    if (first.status !== 'ok') continue; // no plan from a failed or partial search; run again to finish
+    const extra = pivots(planned.A[0], first.repos);
     record.P = [planned.A[0], ...extra, ...planned.A.slice(1)].slice(0, 3);
     for (const q of record.P) await search(q);
   } else if (arm === 'C') {

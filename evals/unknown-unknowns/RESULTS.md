@@ -6,15 +6,16 @@ Run on 2026-12-25 against the public GitHub API, without a token. 1,030 searches
 
 **No strategy met the preregistered rule, so ARIQ's default search protocol is unchanged.**
 
-- Asking the host to think of different *kinds* of solution made discovery worse than giving no
-  instruction: 3 of 50 instead of 10 of 50.
+- Asking the host to think of different *kinds* of solution found less than giving no instruction:
+  3 of 50 instead of 10 of 50 (p = 0.092). Some of those queries broke the preregistered length limit,
+  so this describes the queries as run, not the exact strategy. See "Which conclusions hold".
 - Searching README text with the same queries was the only change that helped on dev (15 against 10).
   On the holdout it found more again (13 against 9), but lost 5 tasks to win 9. The rule asked for
   wins of at least twice losses, so it failed by one task. This is inconclusive, not proof of no effect.
 
 ## Numbers
 
-50 tasks per set, three GitHub requests per arm and task. Wins, losses and exact McNemar p are paired against A.
+50 tasks per set, three planned GitHub requests per arm and task. Wins, losses and exact McNemar p are paired against A.
 
 | Dev | Found | Repositories shown per task | Empty searches | Wins | Losses | Net | p |
 |---|---|---|---|---|---|---|---|
@@ -37,7 +38,7 @@ Run on 2026-12-25 against the public GitHub API, without a token. 1,030 searches
 | Holdout net wins | at least +3 | +4 | met |
 | Holdout wins against losses | at least 2 to 1 (10 for 5) | 9 to 5 | **not met** |
 
-For arm C, README links count as shown; 4 of its list READMEs could not be read.
+For arm C, README links count as shown. Three of its 33 lists had no readable README; one of them was used by two tasks, hence 4 unusable reads.
 
 ## Why answers were missed
 
@@ -84,14 +85,46 @@ All six requests, native and README, found 15 and 18. That is twice the budget, 
 A user can already try README text in ARIQ: add `in:name,description,topics,readme` to a query. The
 automatic shorter retry does not apply to queries with qualifiers.
 
+## Which conclusions hold
+
+CodeRabbit's review of the pull request and a second check of the data found that some searches differed from the
+preregistered plan. No recorded search, answer, rule or score was changed. The last column asks what would happen
+to the dev rule (net at least +4) if every affected task had counted as found for that arm.
+
+| Arm | What differed | Net as run | Best case |
+|---|---|---|---|
+| B solution classes | 11 of 150 dev queries, in 9 tasks, had 4-5 words instead of 1-3. So did 5 holdout B queries, which were never run | -7 | +1, still fails |
+| M mixed | Uses B's first query, too long in 4 tasks | -1 | +3, still fails |
+| C curated lists | The same 4 tasks, and more than three requests in some (below) | -10 | -6, still fails |
+| P topic pivot | In 6 tasks the first search was empty, so there were no topics. The script used A's other two queries instead, which the plan does not mention | -1 | Without that fallback these 6 tasks find nothing, as they did with it: still -1 |
+
+- **Stands:** no arm met the rule, and the default protocol stays unchanged. A against R uses none of the
+  affected searches.
+- **Needs a new experiment on fresh tasks:** how well B, M or C work when they follow the plan exactly. On the 41
+  dev tasks where B did follow it, B found 2 and A found 7 (2 wins, 7 losses, p = 0.180). That subset was chosen
+  afterwards and settles nothing.
+- **Cannot be generalised:** the rates, to all questions on the site. See the sampling limit below.
+
 ## Deviations and clarifications
 
+- Arm B's length limit was broken as shown above. `plan.mjs` now rejects such queries.
+- Arm C tried up to five README file names, so a list could cost more than one request. Checked again after the
+  run, 3 of the 33 lists needed five attempts and 1 needed two. The extra attempts could only help C, which found
+  nothing. `run.mjs` now makes one request per README.
+- Arm P skipped very common topics such as `python` or `library` (the `GENERIC` list in `run.mjs`). The plan
+  mentions only topics already in the query.
+- Sampling read only the first 100 questions of each date window. 3 of the 40 windows had more, so 226 of their
+  1,887 questions were never considered, all from 2014. `sample.mjs` now reads every page.
+- Failed or partial searches were retried up to three times. How many retries happened was not recorded, so the
+  request counts are planned searches, not network calls. `run.mjs` now records attempts.
 - Sampling was raised from 25 to 40 date windows, before any task was read, because 25 gave only 93 tasks.
 - Clarified while writing queries and before sealing: neither A nor B may name a product that the question
   does not name.
 - Holdout queries for A and B were written and sealed before any dev score was seen.
 - `ADDENDUM.md` records the one permitted dev revision (arm R) and was sealed before R was run.
 - `score.mjs` had two unused variables removed before scoring, and arm R added. `run.mjs` had arm R added.
+- `sample.mjs`, `plan.mjs` and `run.mjs` were corrected after the experiment. The versions that produced the
+  recorded data are in `sealed/`, unchanged, and match `SEALS.sha256`. `score.mjs` is still the sealed version.
 - `SEALS.sha256` keeps the paths used at the time (`../../../work/`). The answer and query files here are
   byte-identical to the sealed ones. The question files are reduced to links, and the result files omit
   topics, so those two differ from their seals.
@@ -105,24 +138,36 @@ automatic shorter retry does not apply to queries with qualifiers.
 - Only GitHub repository search was tested. No live host conversation, web search or full `/ariq` run was.
 - GitHub's index changes, so a new run will not return identical results. The recorded ones are in `data/`.
 - 50 tasks per set can only show large differences.
+- The sample leaves out later questions from three busy 2014 windows, and any question whose answer links to no or
+  several repositories. Comparisons between arms use the same tasks, but the rates may not match the whole site.
 
 ## Reproduce
 
-Rescore the recorded searches, offline:
+Run these from the repository root. Rescore the recorded searches, offline:
 
 ```bash
+cd evals/unknown-unknowns
 node score.mjs data/dev-queries.json data/dev-results.json data/dev-answers.json
 node score.mjs data/holdout-queries.json data/holdout-results.json data/holdout-answers.json
 ```
 
-Search again, about 6 seconds per search on the anonymous limit:
+Search again from the same folder, about 6 seconds per search on the anonymous limit:
 
 ```bash
 node run.mjs data/holdout-queries.json new-results.json A,R
 ```
 
-For a new strategy, sample new tasks with another seed (`node sample.mjs <dir> <seed>`), write and hash the
-queries before opening the answers file, and drop any question already listed in `data/`. Both sets here are used up.
+Both sets here are used up, so a new strategy needs new tasks, from another seed and more date windows:
+
+```bash
+node sample.mjs new-tasks 20270101 80
+```
+
+This creates the folder, skips every question already in `data/`, and writes nothing unless it finds 50 dev and 50
+holdout tasks. If it stops short, raise the window count (at most 120). Stack Exchange allows 300 anonymous requests a day,
+and each window uses at least two. Write and hash the queries before opening the answer files.
+
+These corrected scripts will not recreate the recorded sample. Use `sealed/` to see how it was drawn.
 
 Questions and accepted answers come from
 [Software Recommendations Stack Exchange](https://softwarerecs.stackexchange.com) (CC BY-SA). Only links,
