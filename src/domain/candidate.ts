@@ -48,7 +48,8 @@ export interface MergeStats {
   droppedCount: number;
   emptyShellsDemoted: number;
   demotedCount: number;
-  /** Demoted candidates that the cap left out of `candidates`, so they can still be opened by name. */
+  /** Demoted candidates that the cap left out of `candidates`, so they can still be opened by name.
+   *  At most `MAX_DEMOTED_LISTED`; `demotedCount` counts all of them, including those in `candidates`. */
   demotedNotReturned?: Array<{ name: RepoName; reasons: DemotionReason[] }>;
   queriesWithResults: number;
   queriesRepresented: number;
@@ -60,7 +61,7 @@ export interface MergeResultWithStats {
 }
 
 const DESCRIPTION_MAX_LEN = 240;
-const MAX_DEMOTED_LISTED = 8;
+export const MAX_DEMOTED_LISTED = 8;
 
 export function isEmptyShellCandidate(candidate: Candidate): boolean {
   const hasDescription = typeof candidate.description === 'string' && candidate.description.trim().length > 0;

@@ -58,6 +58,15 @@ describe('issue 5: low-star discovery with explained demotion', () => {
     expect(result.gaps.join(' ')).toContain('demotedNotReturned');
   });
 
+  it.each([[8, 8], [9, 8]])('with %i demoted candidates cut, lists %i, counts all, and states the limit', async (cut, listed) => {
+    const shells = Array.from({length: cut}, (_, i) => item(`someone/untitled-${i}`, {description: null}));
+    const {result} = await run([...shells, useful], {maxCandidates: 1});
+    expect(result.candidates.map(c => c.name)).toEqual(['solo/meter-reader']);
+    expect(result.candidateStats.demotedNotReturned?.map(d => d.name)).toEqual(shells.slice(0, listed).map(s => s.full_name));
+    expect(result.candidateStats.demotedCount).toBe(cut);
+    expect(result.gaps.join(' ')).toContain('demotedNotReturned (lists at most 8)');
+  });
+
   it('shows single-day history without changing the order', async () => {
     const {result} = await run([newTool, useful]);
     expect(result.candidates.map(c => [c.name, c.singleDayHistory])).toEqual([['solo/one-evening', true], ['solo/meter-reader', undefined]]);
