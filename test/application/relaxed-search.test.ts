@@ -184,6 +184,7 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     });
     expect(r.budget.sessionGaps).toBeUndefined();
     const gapsText = r.gaps.join(' ');
+    expect(gapsText).toContain('per-query results before the final candidate cap');
     expect(gapsText).toContain('does not prove a repo lacks the capability');
     expect(gapsText).toContain('does not prove it supports it');
 
@@ -386,5 +387,24 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     const ocrAndImport = makeCandidate('z/ocr-import', 'OCR import tool');
     const ranked = rankByDroppedTerms([onlyPhoto, ocrAndImport], ['photo', 'PHOTO', 'photo', 'OCR', 'import']);
     expect(ranked.map((c) => c.name)).toEqual(['z/ocr-import', 'z/only-photo']);
+  });
+
+  it('omits unmatchedTermsBasis when a successful relaxed retry has zero dropped terms', async () => {
+    const query = 'alpha beta gamma the';
+    const source = makeStubSource(async (q, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      if (q === query) return [];
+      return [makeCandidate('sample/alpha', 'alpha beta gamma helper')];
+    });
+    const v = await searchRepos({ source, budget: standard() }, { queries: [query], relaxEmpty: true });
+    expect(v.queryOutcomes[0]!.relaxed).toMatchObject({
+      query: 'alpha beta gamma',
+      droppedTerms: [],
+      unmatchedTerms: [],
+      status: 'ok',
+      resultCount: 1,
+    });
+    expect(v.queryOutcomes[0]!.relaxed!.unmatchedTermsBasis).toBeUndefined();
+    expect(v.budget.sessionGaps).toBeUndefined();
   });
 });

@@ -4,6 +4,26 @@
 
 ---
 
+## [2026-12-25] PR #15 採納 CodeRabbit 建議 #1、#3（本地驗證 `302/302` 通過，待遠端 CI 全綠後合併；建議 #2 暫緩於 Issue #14 追蹤，不升版發布、不關閉 #14）
+
+### 摘要
+依 Jarvis 複查結論，於 `fix/relaxed-retry-diagnostics` 僅採納 CodeRabbit #1 與 #3，**未改變任何計算邏輯**、未升版（維持 `0.2.0-alpha.4`）、未新增依賴。CodeRabbit #2（因請求預算略過 relaxed retry 時補記 gap，實際位於 `src/application/search-repos.ts` 第 266 行）暫緩並留於 Issue #14 追蹤。
+
+### 新增與變更
+- **`src/application/search-repos.ts`（僅文件與提示文字，零邏輯變更）：** 更新 `QueryOutcome['relaxed'].unmatchedTerms`、`unmatchedTermsBasis` JSDoc 與重試 `gaps` 訊息，明示比對範圍為**每次 retry 的 `per-query` 結果（於最終 `candidate cap` 之前）**。
+- **`skills/ariq/SKILL.md`（已透過 `npm run sync-skills` 同步至 `integrations/antigravity/ariq/skills/ariq/SKILL.md`）：** 同步補述 `unmatchedTerms` 之 `per-query results before the final candidate cap` 範圍說明。
+- **`test/application/relaxed-search.test.ts`：** 新增成功重試但 `droppedTerms: []`（`alpha beta gamma the` → `alpha beta gamma`）之回歸測試，確認 `unmatchedTerms: []`、`unmatchedTermsBasis` 為 `undefined`、`budget.sessionGaps` 為 `undefined`；並於既有恢復測試補斷言 `gaps` 包含 `'per-query results before the final candidate cap'`。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 實際執行）
+- **`npm ci`：** exit 0，`added 147 packages`，`found 0 vulnerabilities`。
+- **`npm run check`：** exit 0，`sync-skills` 完成，`tsc --noEmit` 0 錯誤，建置 `dist/server.mjs`（`1.4mb`）與 `dist/config-parsers.mjs`（`78.0kb`），**`30/30` 測試檔、`302/302` 測試通過**。
+- **CI 對齊與驗證：** `git diff --check` exit 0；`diff -ru skills integrations/antigravity/ariq/skills` 無差異；`RUNTIME_NOTICES.txt` 與 `bundled-notices.mjs` 及 plugin 副本無差異；`demo.mjs` / `explore.mjs` exit 0；`npm audit --audit-level=high` `0 vulnerabilities`；`npm pack --dry-run` `60` 檔（`637.7 kB` packed / `3.4 MB` unpacked）；`agy plugin validate integrations/antigravity/ariq --strict --json` `findings: []`。
+
+### 已知限制與下一步
+- 推送至 PR #15 等待遠端 CI（Node 20 / 22）全綠且無新增重大問題後合併；不升版、不發布、不關閉 Issue #14。
+
+---
+
 ## [2026-12-25] 修正 Issue #14 第 1、2 項：`relaxed` 重試診斷與詞彙處理（已完成本地驗證，待建立 PR、CI、CodeRabbit 與 Jarvis 獨立複查；未合併、未升版、未發布、未關閉 Issue #14）
 
 ### 摘要

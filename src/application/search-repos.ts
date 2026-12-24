@@ -96,12 +96,16 @@ export interface QueryOutcome {
     /** Unique non-filler words of the original query that the retry did not require. */
     droppedTerms: string[];
     /**
-     * Dropped words not found as case-insensitive substrings in any returned candidate's
-     * name, description, or topics. Absence does NOT prove a repo lacks the capability,
+     * Dropped words not found as case-insensitive substrings in any candidate from this
+     * retry's per-query result set (name, description, or topics), evaluated before the
+     * final cross-query candidate cap. Absence does NOT prove a repo lacks the capability,
      * and presence does NOT prove it supports it.
      */
     unmatchedTerms: string[];
-    /** Present when metadata substring checking ran (`resultCount > 0` and `droppedTerms.length > 0`). */
+    /**
+     * Present when metadata substring checking ran (`resultCount > 0` and `droppedTerms.length > 0`)
+     * over this retry's per-query results before the final cross-query candidate cap.
+     */
     unmatchedTermsBasis?: 'metadata_substring_only';
     status: SourceStatus;
     resultCount: number;
@@ -303,7 +307,7 @@ async function runSearchRepos(
     );
     if (retries.length) {
       scope.addGap(
-        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms; unmatchedTerms only checks case-insensitive substring mentions in name, description, and topics (a missing mention does not prove a repo lacks the capability, and a present mention does not prove it supports it). Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and inspect repo docs/code for every dropped requirement before recommending a candidate.`,
+        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms; unmatchedTerms only checks case-insensitive substring mentions in name, description, and topics across each retry's per-query results before the final candidate cap (a missing mention does not prove a repo lacks the capability, and a present mention does not prove it supports it). Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and inspect repo docs/code for every dropped requirement before recommending a candidate.`,
       );
       const unfinished = retries.filter(({ index }) => !['ok', 'empty'].includes(queryOutcomes[index]!.relaxed!.status)).length;
       if (unfinished) scope.addGap(`${unfinished} broader retry(ies) did not complete; that is a failed lookup, not evidence of zero results.`);
