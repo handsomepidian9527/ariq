@@ -222,10 +222,10 @@ Note: ARIQ reads optional credentials from `ARIQ_GITHUB_TOKEN` or `$XDG_CONFIG_H
 |---|---|---|---|
 | **Manifest / plugin validation** | **Verified on `alpha.4`** (`agy plugin validate --strict`: `findings: []`, `skills: 1`, `mcpServers: 1`, `rules: 1`) | Partial (`.codex-plugin/plugin.json` prepared) | Partial (`.claude-plugin/plugin.json` prepared) |
 | **Scoped lifecycle & migration** | **Verified on `alpha.4`** (user-scope tarball lifecycle, zero residue) | **Tarball lifecycle verified on `alpha.4`**; CLI registry verified on `alpha.3` (not re-run on `alpha.4`) | **Verified on `alpha.4`** (lossless `.mcp.json` merge, `alpha.3` → `alpha.4` upgrade, detached uninstall, `doctor --host-cli` pending/rejected/preflight) |
-| **MCP tool discovery (`7` default `ariq_*` tools)** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | Partial (`claude -p` init lists `connected` + 7 tools during format capture; **approved interactive connection not yet verified**) |
-| **Casual-chat non-trigger** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | **Not yet verified** |
-| **Direct `/ariq search quick`** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | **Not yet verified** |
-| **Multi-turn `/ariq` exploration** | Live ACP verified on `alpha.2` (`agy 1.6.2`, **not re-run on `alpha.4`**) | Not yet verified | **Not yet verified** |
+| **MCP tool discovery (`7` default `ariq_*` tools)** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | Partial (live `claude -p` sessions: `connected` + 7 tools; **interactive approval prompt not yet verified**) |
+| **Casual-chat non-trigger** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | Verified with `claude -p` |
+| **Direct `/ariq search quick`** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | Verified with `claude -p` |
+| **Multi-turn `/ariq` exploration** | Live ACP verified on `alpha.2` (`agy 1.6.2`, **not re-run on `alpha.4`**) | Not yet verified | Partial (`claude -p`; follow-up turn made no `ariq_*` calls) |
 | **Abnormal disclosures (`ariq_explore`)** | Verified via stdio JSON-RPC | Not yet verified | Not yet verified |
 
 See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs/mcp-compatibility.md](./docs/mcp-compatibility.md) for exact versioned evidence and proxy details.
@@ -272,7 +272,7 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 - **URL conservatism:** `ariq_explore` rejects URLs containing query strings, encoded delimiters, or secret-like fragments. Keep necessary query-bearing links in the host's own notes.
 - **No automatic cross-host guarantees:** Manual-only enforcement depends on the host respecting skill frontmatter and rules.
 - **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.4` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
-- **Unverified hosts & platforms:** Claude Code approved interactive connection & live chats, Codex CLI live model chats, and Windows permissions/paths have **not** yet been verified on `v0.2.0-alpha.4`. Antigravity live ACP was verified on `v0.2.0-alpha.3` and was not re-run on `v0.2.0-alpha.4`.
+- **Unverified hosts & platforms:** Claude Code interactive approval prompt & interactive chats (only non-interactive `claude -p` was tested), Codex CLI live model chats, and Windows permissions/paths have **not** yet been verified on `v0.2.0-alpha.4`. Antigravity live ACP was verified on `v0.2.0-alpha.3` and was not re-run on `v0.2.0-alpha.4`.
 - **No proven advantage or token savings:** ARIQ does **not** claim to save total billed tokens or improve overall answer quality compared to native AI assistants.
 
 ---
