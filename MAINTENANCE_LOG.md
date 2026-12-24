@@ -4,6 +4,32 @@
 
 ---
 
+## [2026-12-25] ARIQ v0.2.0-alpha.4 最終工程驗收與發布準備（本地驗證全通過，待 PR、遠端 CI、合併與公開下載驗收）
+
+### 摘要
+完成 Claude Phase 2.1 交付包（`e4435fb` 基準）之五項工程驗收且無阻擋性問題，套用已審核之整合 patch（`b061428`，`git write-tree` `f50d36de332b9428597c02de54e6dd192ac9f7bd`），並於 `fix/claude-merge-doctor-search-alpha4` 升版準備 **`0.2.0-alpha.4`**。未混入任何實驗性 patch（`MULTISOURCE_PROTOTYPE`、`ADAPTIVE_DISCOVERY`、`DISCOVERY_RANKING_EXPERIMENT`），不發布 npm，不關閉任何既有 Issue，亦不宣稱節省 Token 或提升整體回答品質。
+
+### 新增與變更
+- **三項產品修正（`b061428`）：**
+  1. Claude Code `.mcp.json` 無損合併（共用打包 `jsonc-parser` 編輯器）：保留其他 server、未知頂層鍵、CRLF/Tab 與超出 `Number.MAX_SAFE_INTEGER` 之整數（含 `1e400`）；維持拒收無效 JSON 與重複鍵且不改原檔；支援 `alpha.3` receipt 升級及 `claude mcp remove ariq` 移除註冊後之卸載清理（`update` 仍拒絕）。
+  2. 分層 `doctor` 與 Claude Code `--host-cli` 狀態誠實揭露：新增 `stages`（`installed` / `registered` / `userApproval` / `hostConnected` / `hostToolsUsable`）、`verifiedUpTo`、`localBundleProbe`、`registeredCommand` 靜態檢查（絕不執行專案設定檔／receipt 指定之任意命令）與 fail-closed `parseClaudeMcpGet()`。
+  3. 零結果搜尋有界備援與 `SKILL.md` 查詢指引：對已完成且 `empty` 之純文字查詢（>3 詞）最多重試 3 條（各 1 次、計入既有請求預算、重新通過隱私過濾），取回單頁 20 筆並依被捨棄詞於 metadata 出現數本機重排（不看星數），保留原查詢 `status: "empty"` 與 `relaxed.droppedTerms` / `unmatchedTerms`；修正連字號結尾舊帳號名稱（`bk201-`）及單筆無法解析項目導致整頁失敗問題（改略過並標 `partial`）。
+- **版本同步（`0.2.0-alpha.3` → `0.2.0-alpha.4`）：** `package.json`、`package-lock.json`（僅同步根層與 `packages[""]`）、`plugin.json`、`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`、`integrations/antigravity/ariq/plugin.json`、`src/main.ts`、`skills/ariq/SKILL.md`（同步至 `integrations/antigravity/ariq/skills/ariq/SKILL.md`）、`scripts/explore.mjs`、`.github/ISSUE_TEMPLATE/bug_report.yml` 及 4 份版本一致性測試檔。保留舊版 Needle 遷移清單與歷史文件未動。
+- **文件更新：** 更新 `CHANGELOG.md`、新增 `docs/RELEASE_NOTES_v0.2.0-alpha.4.md`、更新 `README.md` / `README.zh-TW.md` 與 `docs/platform-compatibility.md`（如實區分已驗證與未驗證宿主狀態）。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 實際執行）
+- **Phase 2.1 交付包稽核（套用前）：** `SHA256SUMS.txt` 全數 OK；驗證器離線測試 **`23/23`** 通過（含缺 `tool_result` 反例 → `UNVERIFIED`, exit `2`）；變異檢查 **`31/31`** 防線全數捕捉；隔離真實 Claude Code `2.1.355` `--preflight` → `UNVERIFIED` exit `2`（`setup: PASS`、`userApproval: pending`、`stoppedAt: before_login`）；搜尋研究 `SEAL.sha256` 全 OK、`production-order.mjs` 對正式 `searchRepos()` 重放與 `prod-saved.json` / `prod-full.json` 零位元組差異、`consistency-check.py` `17/17`、`score.py` 確認 D(20)=`1.62` vs B=`0.94`（`+0.68 >= +0.30`，敏感度 `+0.71`）。
+- **`npm ci` / `npm run check`（`0.2.0-alpha.4`）：** `npm ci` `added 147 packages`、`0 vulnerabilities`；`tsc --noEmit` `0` 錯誤；**`30/30` 測試檔、`293/293` 測試通過**；`dist/server.mjs`（SHA-256 `2301876f2b4bbd412a9744e3402e931b5ee8d1033a28c03120af64418ae0d44b`）、`dist/config-parsers.mjs`（`78.0kb`，SHA-256 `eeb1d4ac864d7e3ea27bd695dc5e0aaeeec73d89a315f9ed8fbec5cfea0d320e`）。
+- **同步／授權／稽核／Plugin／連結／隱私：** `skills/` 同步無差異；`RUNTIME_NOTICES.txt` 與 `bundled-notices.mjs` 及 plugin 副本無差異；離線 demo 通過；`npm audit --audit-level=high` / `npm audit` / `npm audit --omit=dev` 三皆 `0 vulnerabilities`；`agy plugin validate integrations/antigravity/ariq --strict --json` `findings: []`；相對 Markdown 連結 `35/35` OK；`git diff --check e4435fb` 0 錯誤；隱私掃描 `0` 命中。
+- **`npm pack` 與安裝生命週期（`/tmp` 隔離環境）：** `ariq-0.2.0-alpha.4.tgz` 共 **60 檔**（`636.8 kB` packed / `3.4 MB` unpacked）；真實公開 `v0.2.0-alpha.3` tarball 升級至 `alpha.4` 通過（含保留其他 server 與大整數 `9007199254740993`、隔離 `CLAUDE_CONFIG_DIR` 呼叫真實 Claude CLI `2.1.355` 正確回報 `pending_approval` exit `2`、卸載無殘留）；全新 `alpha.4` Claude（CRLF/Tab/大整數）、Codex project（無 Python）與 Antigravity user（隔離 `HOME`）生命週期全數通過零殘留。
+
+### 已知限制與未驗證項目
+- **待執行（於本筆 commit 時）：** 遠端 PR Node 20 / 22 CI、合併 `main`、最終 `main` CI、tag `v0.2.0-alpha.4` / GitHub Pre-release 發布、公開下載 checksum 與解壓驗收、以及非阻擋性 Issue 記錄與既有 Issue 進度更新。
+- **尚未驗證之宿主能力：** Claude Code 互動核准後連線、明確 `/ariq` 活體對話與閒聊不觸發；Codex CLI 活體模型對話；Windows 全部；Antigravity 活體 ACP 為 `v0.2.0-alpha.3` 實測，`v0.2.0-alpha.4` 未重跑。
+- **研究與效能聲明：** 無證據顯示 ARIQ 節省端對端總 Token 或提升整體回答品質；非阻擋性程式改善項目將另開 Issue 追蹤。
+
+---
+
 ## [2026-12-24] 發布 ARIQ v0.2.0-alpha.3 準備與最後 P3 修正（本地驗證全通過，待 PR、CI、合併與公開下載驗收）
 
 ### 摘要

@@ -30,7 +30,7 @@ describe('ARIQ MCP Server stdio E2E', () => {
       },
     });
 
-    const client = new Client({ name: 'ariq-e2e-test', version: '0.2.0-alpha.3' });
+    const client = new Client({ name: 'ariq-e2e-test', version: '0.2.0-alpha.4' });
     await client.connect(transport);
     try {
       const list = await client.listTools();

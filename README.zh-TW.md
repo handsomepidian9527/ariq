@@ -6,9 +6,9 @@
 
 ARIQ 是一個專為開發者與 AI 代理設計的**手動觸發、唯讀研究夥伴**，幫你在動手造輪子前先看清已經有哪些工具、可能漏掉了什麼路線，以及真正值得自己打造的部分。本專案原名 **Needle**，現正式更名為 **ARIQ**。
 
-[English](./README.md) · [快速開始](#快速開始) · [相容性矩陣](#相容性矩陣) · [從舊版 Needle 安全遷移](#從舊版-needle-安全遷移) · [願景](#願景--為什麼我們做這個專案) · [目前限制](#目前限制) · [更新日誌](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.3.md)
+[English](./README.md) · [快速開始](#快速開始) · [相容性矩陣](#相容性矩陣) · [從舊版 Needle 安全遷移](#從舊版-needle-安全遷移) · [願景](#願景--為什麼我們做這個專案) · [目前限制](#目前限制) · [更新日誌](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.4.md)
 
-> **狀態：** `v0.2.0-alpha.3`（Public Alpha）· MIT 授權 · 執行環境 Node.js `>=20` · 唯讀且無強制 API 金鑰 · 單一主要 Skill（`ariq`）
+> **狀態：** `v0.2.0-alpha.4`（Public Alpha）· MIT 授權 · 執行環境 Node.js `>=20` · 唯讀且無強制 API 金鑰 · 單一主要 Skill（`ariq`）
 
 ```text
 你：    /ariq quick 我想改善表單狀態管理，但不確定哪條路線適合
@@ -71,17 +71,17 @@ ARIQ：  [1] 先執行低成本公開搜尋（不先拋出制式問卷）
 
 ### 1. 方式 A — 從 GitHub Release Tarball 安裝（建議快速試用）
 
-從 [`v0.2.0-alpha.3` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.3) 下載 `ariq-0.2.0-alpha.3.tgz` 與 `SHA256SUMS.txt`：
+從 [`v0.2.0-alpha.4` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.4) 下載 `ariq-0.2.0-alpha.4.tgz` 與 `SHA256SUMS.txt`：
 
 ```bash
 # 驗證 SHA-256 雜湊（Linux 請改用 sha256sum -c SHA256SUMS.txt）
 shasum -a 256 -c SHA256SUMS.txt
 
 # 解壓後直接執行（內含已建置之 dist/server.mjs 與 dist/config-parsers.mjs）
-tar -xzf ariq-0.2.0-alpha.3.tgz
+tar -xzf ariq-0.2.0-alpha.4.tgz
 cd package
 node scripts/explore.mjs
-# （或安裝進既有 Node.js 專案：npm install ./ariq-0.2.0-alpha.3.tgz）
+# （或安裝進既有 Node.js 專案：npm install ./ariq-0.2.0-alpha.4.tgz）
 ```
 
 ### 2. 方式 B — Clone、安裝並從原始碼建置
@@ -90,7 +90,7 @@ node scripts/explore.mjs
 **選用授權：** 預設匿名可用（`ARIQ_ANONYMOUS=1`）。若需較高 GitHub REST 配額與全文 `ariq_search_code`，請提供唯讀公開範圍的 `ARIQ_GITHUB_TOKEN` 或 `gh auth login`（並移除 `ARIQ_ANONYMOUS=1`）。
 
 ```bash
-git clone --branch v0.2.0-alpha.3 --depth 1 https://github.com/handsomepidian9527/ariq.git
+git clone --branch v0.2.0-alpha.4 --depth 1 https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
 ```
@@ -217,15 +217,15 @@ npm run uninstall:codex -- --target /path/to/your-project
 
 ## 相容性矩陣
 
-| 檢查項目 | Antigravity（`agy 1.6.2`） | Codex CLI | Claude Code |
+| 檢查項目 | Antigravity（`agy 1.6.3`） | Codex CLI（`0.172.0-alpha.2`） | Claude Code（`2.1.355`） |
 |---|---|---|---|
-| **Plugin / manifest 驗證** | **已驗證**（`agy plugin validate --strict`：`findings: []`、`skills: 1`、`mcpServers: 1`、`rules: 1`） | 部分（已備 `.codex-plugin/plugin.json`） | 未驗證（本機未安裝 CLI） |
-| **安裝／遷移／卸載回歸** | **已驗證**（單一 `ariq` skill，零 ARIQ 殘留檔） | **已驗證**（單一 `ariq` skill，零 ARIQ 殘留檔） | **已驗證**（零殘留，真實 Needle `v0.2.0-alpha.1` 以 `--migrate-needle` 遷移成功） |
-| **MCP 工具探索（預設 7 個 `ariq_*` 工具）** | **實機已驗證**（`agy 1.6.2` 隔離 ACP，7 份 `ariq_*.json` schema 全數探索） | 尚未驗證 | 未驗證（本機未安裝 CLI） |
-| **閒聊不觸發** | **實機已驗證**（`end_turn`、`16.05s`、`0` 次工具呼叫、`0` 次 `ariq_*`） | 尚未驗證 | 未驗證 |
-| **明確 `/ariq search quick`** | **實機已驗證**（`end_turn`、`47.30s`，載入 `SKILL.md`＋`mode-search.md`＋呼叫 `ariq_search_repos`） | 尚未驗證 | 未驗證 |
-| **多輪 `/ariq` 探索** | **實機已驗證**（Turn 1 `81.35s` 先搜後 `ariq_explore`；Turn 2 `78.65s` 釘選 SHA 讀 `ealush/vest` `LICENSE`） | 尚未驗證 | 未驗證 |
-| **異常揭露（`ariq_explore`）** | **已透過真實 stdio JSON-RPC 驗證**（`incomplete`、`queryDeviations`、`leads_only`/無增益） | 尚未驗證 | 未驗證 |
+| **Plugin / manifest 驗證** | **已於 `alpha.4` 驗證**（`agy plugin validate --strict`：`findings: []`、`skills: 1`、`mcpServers: 1`、`rules: 1`） | 部分（已備 `.codex-plugin/plugin.json`） | 部分（已備 `.claude-plugin/plugin.json`） |
+| **作用域生命週期與遷移** | **已於 `alpha.4` 驗證**（user scope tarball 生命週期，零殘留） | **已於 `alpha.4` 驗證 tarball 生命週期**；CLI registry 已於 `alpha.3` 驗證（`alpha.4` 未重跑） | **已於 `alpha.4` 驗證**（`.mcp.json` 無損合併、`alpha.3` → `alpha.4` 升級、移除註冊後卸載、`doctor --host-cli` pending/rejected/preflight） |
+| **MCP 工具探索（預設 7 個 `ariq_*` 工具）** | `alpha.3` 已實機驗證 ACP（**`alpha.4` 未重跑**） | 尚未驗證 | 部分（腳本化格式擷取中 `claude -p` init 列出 `connected`＋7 工具；**互動核准後連線尚未驗證**） |
+| **閒聊不觸發** | `alpha.3` 已實機驗證 ACP（**`alpha.4` 未重跑**） | 尚未驗證 | **尚未驗證** |
+| **明確 `/ariq search quick`** | `alpha.3` 已實機驗證 ACP（**`alpha.4` 未重跑**） | 尚未驗證 | **尚未驗證** |
+| **多輪 `/ariq` 探索** | `alpha.2`（`agy 1.6.2`）已實機驗證 ACP（**`alpha.4` 未重跑**） | 尚未驗證 | **尚未驗證** |
+| **異常揭露（`ariq_explore`）** | 已透過真實 stdio JSON-RPC 驗證 | 尚未驗證 | 尚未驗證 |
 
 詳見 [docs/platform-compatibility.md](./docs/platform-compatibility.md) 與 [docs/mcp-compatibility.md](./docs/mcp-compatibility.md)。
 
@@ -270,9 +270,9 @@ npm run uninstall:codex -- --target /path/to/your-project
 - **收據為宿主回報：** `ariq_explore` 本身不抓取網頁，僅忠實記錄宿主回報的觀察與檢查狀態。
 - **URL 保守拒收：** 含 query string、編碼分隔符或疑似密鑰片段的 URL 會被 `ariq_explore` 拒收；必要的含參數連結請留在宿主筆記中。
 - **跨宿主保護非硬性鎖：** 手動觸發仍依賴宿主遵守 skill frontmatter 與規則。
-- **Public Alpha 階段僅提供 GitHub Release tarball 與原始碼安裝（npm 暫緩）：** 請從 `v0.2.0-alpha.3` GitHub Release 下載 `.tgz` 或透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
-- **未驗證宿主與平台：** `v0.2.0-alpha.3` 尚未實測 Codex CLI 與 Claude Code 活體對話，亦未驗證 Windows 權限與路徑。
-- **不宣稱已證明優勢或省 Token：** ARIQ **不**宣稱已證明相較原生 AI 節省總 Token 或表現優於原生 AI。
+- **Public Alpha 階段僅提供 GitHub Release tarball 與原始碼安裝（npm 暫緩）：** 請從 `v0.2.0-alpha.4` GitHub Release 下載 `.tgz` 或透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
+- **未驗證宿主與平台：** `v0.2.0-alpha.4` 尚未實測 Claude Code 互動核准後連線與活體對話、Codex CLI 活體對話，亦未驗證 Windows 權限與路徑；Antigravity 活體 ACP 為 `v0.2.0-alpha.3` 實測，`v0.2.0-alpha.4` 未重跑。
+- **不宣稱已證明優勢或省 Token：** ARIQ **不**宣稱已證明相較原生 AI 節省總 Token 或提升整體回答品質。
 
 ---
 
@@ -305,7 +305,7 @@ ARIQ 想解決三種截然不同的資訊缺口：
 
 ### 已實現功能 vs. 長期願景
 
-| 面向 | 目前已實現（`v0.2.0-alpha.3`） | 長期願景（尚未達成） |
+| 面向 | 目前已實現（`v0.2.0-alpha.4`） | 長期願景（尚未達成） |
 |---|---|---|
 | 探索發現 | 手動 GitHub 搜尋＋宿主輔助 `ariq_explore` 收據 | 主動發現使用者未想到的技術路線 |
 | 低知名度工具 | 無 Star 下限＋跨查詢輪詢合併 | 穩定發掘低 Star 但真正有價值的開源工具 |

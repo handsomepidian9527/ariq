@@ -4,6 +4,27 @@ All notable changes to **ARIQ** (*Adaptive Research, Inquiry & Questioning*) wil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0-alpha.4] - 2026-12-25
+
+Claude Code `.mcp.json` lossless merge, staged `doctor` host-truth diagnostics, and bounded zero-hit search recovery. No experimental research features merged; npm registry publishing remains deferred during Public Alpha.
+
+### Added
+- Staged `doctor` output (`stages`: `installed`, `registered`, `userApproval`, `hostConnected`, `hostToolsUsable`, plus `verifiedUpTo`, `localBundleProbe`, and `registeredCommand`). Each stage is proven independently and `hostToolsUsable` is always `not_verified` because `doctor` cannot prove live conversation behavior.
+- `--host-cli` support for Claude Code (`doctor --host claude --scope project --target <dir> --host-cli <abs-claude>`), parsing `claude mcp get ariq` fail-closed into `verified`, `pending_approval`, `rejected_by_user`, `failed_to_connect`, `other_scope_or_missing`, `different_entry`, or `not_verified` with actionable `nextStep` messages.
+- Bounded zero-hit repository search recovery (`relaxEmpty: true` on the MCP tool): retries up to 3 completed `empty` plain queries (>3 words) once using the first 3 words, fetches a single 20-item page, re-ranks locally by dropped-term metadata mentions (never by stars), keeps original query `status: "empty"`, exposes `relaxed.droppedTerms` and `relaxed.unmatchedTerms`, re-checks privacy on shortened queries, and counts retries against the existing request budget.
+
+### Fixed
+- Enabled lossless surgical merge of `mcpServers.ariq` into pre-existing Claude Code project `.mcp.json` files (sharing the bundled `jsonc-parser` editor), preserving unrelated servers, unknown keys, CRLF/tabs, and integers beyond `Number.MAX_SAFE_INTEGER` (including `1e400`) verbatim while continuing to reject invalid JSON and duplicate keys untouched.
+- Supported upgrading from `v0.2.0-alpha.3` Claude receipts (which lack `entryHash`/`mcpServersCreated`) and allowed `uninstall` to clean up ARIQ-owned files even after `claude mcp remove ariq` detached the registration (while `update` still refuses).
+- Fixed `doctor` to verify the registered Node.js executable statically (`same_node_as_doctor`, `present_not_executed`, `missing`, `unsupported`) without ever executing arbitrary commands read from project config or receipts.
+- Fixed legacy GitHub owner names ending in a hyphen (e.g. `bk201-`) in `src/domain/repo-name.ts`, and prevented a single unreadable search item (`InvalidRepoNameError`) from discarding an entire GitHub search page (skipping it and reporting the page as `partial`).
+- Updated `skills/ariq/SKILL.md` (and synced Antigravity copy) to guide host models to send concise 2–3 word queries (core function + most distinguishing requirement) to avoid GitHub AND-matching zero hits.
+
+### Notes
+- No experimental discovery, multi-source, or ranking patches were merged into `v0.2.0-alpha.4`.
+- Claude Code approved interactive connection & live conversations, Codex CLI live conversations, and Windows remain **not yet verified**. Antigravity live ACP was verified on `v0.2.0-alpha.3` and was not re-run on `v0.2.0-alpha.4`.
+- ARIQ does **not** claim proven end-to-end token savings or overall answer quality improvement over native AI hosts.
+
 ## [0.2.0-alpha.3] - 2026-12-24
 
 Installation reliability and diagnostics release. No experimental research features merged; npm registry publishing remains deferred during Public Alpha.
