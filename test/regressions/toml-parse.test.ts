@@ -13,7 +13,7 @@ function hasPython311(): boolean {
 function pyTomlEntry(text: string): { ok: true; hasAriqKey: boolean; entry: unknown } | { ok: false } {
   const code = [
     'import sys, json, tomllib',
-    'd = tomllib.loads(sys.stdin.read())',
+    'd = tomllib.load(sys.stdin.buffer)',
     's = d.get("mcp_servers", {})',
     'assert isinstance(s, dict)',
     'has = "ariq" in s',

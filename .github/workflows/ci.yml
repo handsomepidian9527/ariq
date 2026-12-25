@@ -66,11 +66,14 @@ jobs:
       - name: Clean install
         run: npm ci
 
-      - name: Sync, typecheck, and build
-        run: |
-          npm run sync-skills
-          npm run typecheck
-          npm run build
+      - name: Sync skills
+        run: npm run sync-skills
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
 
       - name: Run cross-platform core and stdio tests
         run: >-
@@ -87,10 +90,11 @@ jobs:
           test/regressions/v0.2.0-public-alpha.test.ts
           test/regressions/value-integrity.test.ts
 
-      - name: Verify offline demos
-        run: |
-          node scripts/demo.mjs
-          node scripts/explore.mjs | Out-Null
+      - name: Verify offline demo
+        run: node scripts/demo.mjs
+
+      - name: Verify offline explore
+        run: node scripts/explore.mjs | Out-Null
 
       - name: Inspect npm pack contents
         run: npm pack --dry-run
