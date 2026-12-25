@@ -26,6 +26,7 @@ const README_FULL_BYTES = 16 * 1024;
 const LICENSE_AUTO_READ_BYTES = 2 * 1024;
 
 export type ReadmeMode = 'none' | 'excerpt' | 'full';
+export type ReadmeStatus = 'omitted' | 'included' | 'missing' | 'budget_capped' | 'rate_limited' | 'failed';
 
 export interface InspectRepoResult {
   status: SourceStatus;
@@ -40,6 +41,7 @@ export interface InspectRepoResult {
   topLevelTreeStatus: SourceStatus;
   licenseMetadataScope: 'live_repository' | null;
   readmePath: string | null;
+  readmeStatus?: ReadmeStatus;
   licensePath: string | null;
   licenseExcerpt: {
     path: string;
@@ -143,6 +145,7 @@ async function runInspectRepo(
     let topLevelTree: TreeEntry[] = [];
     let topLevelTreeStatus: SourceStatus = refForRead ? 'budget_capped' : 'failed';
     let readmeBlock: InspectRepoResult['readme'] = null;
+    let readmeStatus: ReadmeStatus = readmeMode === 'none' ? 'omitted' : refForRead ? 'missing' : 'failed';
     let ciRuns: InspectRepoResult['ciRuns'] = {
       status: 'not_configured',
       scopeNote: 'CI lookup skipped (set includeCi=true to fetch GitHub Actions runs for the pinned commit).',
@@ -190,33 +193,54 @@ async function runInspectRepo(
       );
     }
 
-    if (refForRead && readmeMode !== 'none' && budget.canMakeRequest(1, scope) && budget.canReadFile(scope)) {
-      const targetBytes = readmeMode === 'full' ? README_FULL_BYTES : README_EXCERPT_BYTES;
-      const maxBytes = Math.min(targetBytes, budget.remainingBytes(), budget.limits.maxFileBytes || targetBytes);
-      tasks.push(
-        runMetered(budget, scope, controller.signal, (opts) => source.readme(repo, refForRead, maxBytes, opts))
-          .then((readme) => {
-            if (!readme) return;
-            budget.consumeFileRead(Buffer.byteLength(readme.text, 'utf8'));
-            const wrapped = wrapUntrustedContent(readme.text, `${repo}@${refForRead}:${readme.path}`);
-            if (wrapped.hasSuspiciousInstructions) {
-              scope.addGap(
-                `Suspicious prompt-injection pattern(s) detected in ${repo} README (${wrapped.injectionSignals.map((s) => s.category).join(', ')}). Content treated strictly as untrusted data.`,
-              );
-            }
-            readmeBlock = {
-              path: readme.path,
-              truncated: readme.truncated,
-              hasSuspiciousInstructions: wrapped.hasSuspiciousInstructions,
-              injectionSignals: wrapped.injectionSignals,
-              content: wrapped.text,
-              evidenceType: 'doc_claim',
-            };
-          })
-          .catch((err) => {
-            scope.addGap(`README unavailable for ${repo}: ${safeMsg(err)}`);
-          }),
-      );
+    if (refForRead && readmeMode !== 'none') {
+      if (!budget.canMakeRequest(1, scope) || !budget.canReadFile(scope)) {
+        readmeStatus = 'budget_capped';
+        scope.addGap(`README skipped for ${repo} because session request, file, or byte budget was reached.`);
+      } else {
+        const targetBytes = readmeMode === 'full' ? README_FULL_BYTES : README_EXCERPT_BYTES;
+        const maxBytes = Math.min(targetBytes, budget.remainingBytes(), budget.limits.maxFileBytes || targetBytes);
+        if (maxBytes < 256) {
+          readmeStatus = 'budget_capped';
+          scope.addGap(`README skipped for ${repo} because remaining byte budget is below minimum text slice (256 bytes).`);
+        } else {
+          tasks.push(
+            runMetered(budget, scope, controller.signal, (opts) => source.readme(repo, refForRead, maxBytes, opts))
+              .then((readme) => {
+                if (!readme) {
+                  readmeStatus = 'missing';
+                  scope.addGap(`No readable public text README was returned for ${repo}@${refForRead} (missing, binary, or unavailable).`);
+                  return;
+                }
+                readmeStatus = 'included';
+                budget.consumeFileRead(Buffer.byteLength(readme.text, 'utf8'));
+                const wrapped = wrapUntrustedContent(readme.text, `${repo}@${refForRead}:${readme.path}`);
+                if (wrapped.hasSuspiciousInstructions) {
+                  scope.addGap(
+                    `Suspicious prompt-injection pattern(s) detected in ${repo} README (${wrapped.injectionSignals.map((s) => s.category).join(', ')}). Content treated strictly as untrusted data.`,
+                  );
+                }
+                readmeBlock = {
+                  path: readme.path,
+                  truncated: readme.truncated,
+                  hasSuspiciousInstructions: wrapped.hasSuspiciousInstructions,
+                  injectionSignals: wrapped.injectionSignals,
+                  content: wrapped.text,
+                  evidenceType: 'doc_claim',
+                };
+              })
+              .catch((err) => {
+                readmeStatus =
+                  err instanceof RequestBudgetError
+                    ? 'budget_capped'
+                    : err instanceof SourceRateLimitedError
+                      ? 'rate_limited'
+                      : 'failed';
+                scope.addGap(`README unavailable for ${repo}: ${safeMsg(err)}`);
+              }),
+          );
+        }
+      }
     }
 
     if (input.includeCi !== false && pinnedSha && budget.canMakeRequest(1, scope)) {
@@ -290,12 +314,20 @@ async function runInspectRepo(
       scope.addGap(`${repo}: ${health.licenseWarning}${suffix}`);
     }
 
-    const emitHint = budget.shouldEmitHint(`inspectHint:${readmeBlock ? 'included' : 'omitted'}`);
-    const hint = !refForRead ? 'Retry resolving the requested ref before citing source or license content.' : emitHint
-      ? readmeBlock
-        ? 'README included per readmeMode. Next: use ariq_read_file with pinnedCommitSha and targeted line ranges.'
-        : `README omitted for progressive disclosure (readmeMode="none"). Use ariq_read_file on "${readmePath ?? 'README.md'}" (or specific source files) with ref="${refForRead}" only if needed.`
-      : undefined;
+    const emitHint = budget.shouldEmitHint(`inspectHint:${readmeStatus}`);
+    const hintByStatus: Record<ReadmeStatus, string> = {
+      included: 'README included per readmeMode. Next: use ariq_read_file with pinnedCommitSha and targeted line ranges.',
+      omitted: `README omitted for progressive disclosure (readmeMode="none"). Use ariq_read_file on "${readmePath ?? 'README.md'}" (or specific source files) with ref="${refForRead}" only if needed.`,
+      missing: 'No readable public text README was returned at this commit (missing, non-text, or unavailable). Check topLevelTree or use ariq_list_tree to locate documentation.',
+      budget_capped: 'README was not fetched because the session request, file, or byte budget was reached; see gaps.',
+      rate_limited: 'README could not be fetched because GitHub rate limits were reached; see gaps.',
+      failed: 'README could not be fetched; see gaps for details.',
+    };
+    const hint = !refForRead
+      ? 'Retry resolving the requested ref before citing source or license content.'
+      : emitHint
+        ? hintByStatus[readmeStatus]
+        : undefined;
 
     return {
       status: 'ok',
@@ -310,6 +342,7 @@ async function runInspectRepo(
       topLevelTreeStatus,
       licenseMetadataScope: 'live_repository',
       readmePath,
+      readmeStatus,
       licensePath,
       licenseExcerpt,
       readme: readmeBlock,
