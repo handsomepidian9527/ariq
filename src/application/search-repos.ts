@@ -22,16 +22,21 @@ const MAX_RELAXED_QUERIES = 3;
 const RELAXED_FETCH = 20;
 const FILLER_WORDS = new Set(['a', 'an', 'and', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
 
+function contentWords(query: string): string[] {
+  return query.trim().split(/\s+/).filter((w) => w && !FILLER_WORDS.has(w.toLowerCase()));
+}
+
 /**
  * GitHub repository search requires every word to match, so a natural 5-word query is
  * usually empty. Returns a shorter variant, or null when shortening would not be a
- * faithful broadening (already short, quoted, qualified, or boolean).
+ * faithful broadening (already short, quoted, qualified, boolean, or under two non-filler words).
  */
 export function relaxQuery(query: string): string | null {
   if (/[":()]/.test(query)) return null;
   const words = query.trim().split(/\s+/);
   if (words.length <= RELAXED_WORDS || words.some((w) => /^(AND|OR|NOT)$/.test(w) || w.startsWith('-'))) return null;
-  return words.slice(0, RELAXED_WORDS).join(' ');
+  const kept = contentWords(query).slice(0, RELAXED_WORDS);
+  return kept.length < 2 ? null : kept.join(' ');
 }
 
 function dedupeTerms(terms: string[]): string[] {
@@ -47,17 +52,17 @@ function dedupeTerms(terms: string[]): string[] {
 }
 
 /**
- * Extracts unique non-filler words dropped when `relaxQuery()` keeps only the first `RELAXED_WORDS` words.
+ * Extracts unique non-filler words dropped when `relaxQuery()` keeps only the first `RELAXED_WORDS` non-filler words.
  * Words already kept in the relaxed prefix are excluded; duplicates are collapsed case-insensitively
  * while preserving first-seen casing and order.
  */
 export function extractDroppedTerms(query: string): string[] {
-  const words = query.trim().split(/\s+/).filter(Boolean);
+  const words = contentWords(query);
   const seen = new Set(words.slice(0, RELAXED_WORDS).map((w) => w.toLowerCase()));
   const result: string[] = [];
   for (const word of words.slice(RELAXED_WORDS)) {
     const key = word.toLowerCase();
-    if (FILLER_WORDS.has(key) || seen.has(key)) continue;
+    if (seen.has(key)) continue;
     seen.add(key);
     result.push(word);
   }
@@ -307,7 +312,7 @@ async function runSearchRepos(
     );
     if (retries.length) {
       scope.addGap(
-        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms; unmatchedTerms only checks case-insensitive substring mentions in name, description, and topics across each retry's per-query results before the final candidate cap (a missing mention does not prove a repo lacks the capability, and a present mention does not prove it supports it). Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and inspect repo docs/code for every dropped requirement before recommending a candidate.`,
+        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} non-filler words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms; unmatchedTerms only checks case-insensitive substring mentions in name, description, and topics across each retry's per-query results before the final candidate cap (a missing mention does not prove a repo lacks the capability, and a present mention does not prove it supports it). Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and inspect repo docs/code for every dropped requirement before recommending a candidate.`,
       );
       const unfinished = retries.filter(({ index }) => !['ok', 'empty'].includes(queryOutcomes[index]!.relaxed!.status)).length;
       if (unfinished) scope.addGap(`${unfinished} broader retry(ies) did not complete; that is a failed lookup, not evidence of zero results.`);
