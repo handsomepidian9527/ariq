@@ -47,6 +47,7 @@ async function runListTree(
   }
 
   const preflight = emitDeepQuotaPreflight(source, budget, scope, 'repo');
+  const quotaFor = (force = false) => (preflight.warned || force) ? source.getQuotaSnapshot?.() : undefined;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
   try {
@@ -58,7 +59,8 @@ async function runListTree(
     }
 
     if (!budget.canMakeRequest(1, scope)) {
-      return { status: 'budget_capped', repo, pinnedCommitSha: ref, pathPrefix, entries: [], truncated: false, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
+      const quotaSnapshot = quotaFor();
+      return { status: 'budget_capped', repo, pinnedCommitSha: ref, pathPrefix, entries: [], truncated: false, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
     }
 
     const treeRes = await runMetered(budget, scope, controller.signal, (opts) =>
@@ -73,7 +75,7 @@ async function runListTree(
       scope.addGap(`Tree listing for ${repo}@${ref} truncated at ${entries.length} entries (total matched: ${filtered.length}).`);
     }
 
-    const quotaSnapshot = preflight.warned ? source.getQuotaSnapshot?.() : undefined;
+    const quotaSnapshot = quotaFor();
     return {
       status: entries.length === 0 ? (treeRes.truncated ? 'failed' : 'empty') : 'ok',
       repo,
@@ -88,7 +90,7 @@ async function runListTree(
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Tree listing failed for ${repo}: ${error instanceof Error ? error.message : 'error'}`);
-    const quotaSnapshot = status === 'rate_limited' ? source.getQuotaSnapshot?.() : undefined;
+    const quotaSnapshot = quotaFor(status === 'rate_limited');
     return { status, repo, pinnedCommitSha: null, pathPrefix, entries: [], truncated: false, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
   } finally {
     clearTimeout(timer);

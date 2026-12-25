@@ -200,6 +200,7 @@ export function inspectDoctorGithubAuth({
   processEnv = process.env,
   homeDir = os.homedir(),
 } = {}) {
+  const VALID_TOKEN = /^[\x21-\x7e]+$/;
   const cfg = isPlainObject(configEnv) ? configEnv : {};
   const proc = processEnv && typeof processEnv === 'object' ? processEnv : {};
   const readVal = (key) => {
@@ -207,29 +208,37 @@ export function inspectDoctorGithubAuth({
     return typeof raw === 'string' ? raw.trim() : '';
   };
 
+  const hasCfgAnon = Object.hasOwn(cfg, 'ARIQ_ANONYMOUS');
   const cfgAnon = cfg.ARIQ_ANONYMOUS === '1';
   const procAnon = proc.ARIQ_ANONYMOUS === '1';
-  const forcedAnonymousBy = cfgAnon && procAnon
-    ? 'both'
-    : cfgAnon
-      ? 'mcp_config'
-      : procAnon
-        ? 'process_env'
-        : null;
+  const forcedAnonymousBy = hasCfgAnon
+    ? cfgAnon
+      ? procAnon
+        ? 'both'
+        : 'mcp_config'
+      : null
+    : procAnon
+      ? 'process_env'
+      : null;
 
-  const hasOwnToken = Boolean(readVal('ARIQ_GITHUB_TOKEN'));
-  const hasGithubToken = Boolean(readVal('GITHUB_TOKEN'));
+  const ownToken = readVal('ARIQ_GITHUB_TOKEN');
+  const githubToken = readVal('GITHUB_TOKEN');
+  const hasOwnToken = Boolean(ownToken);
+  const hasGithubToken = Boolean(githubToken);
   const ghFallbackDisabled = readVal('ARIQ_NO_GH_TOKEN') === '1';
 
   const xdgHome = readVal('XDG_CONFIG_HOME');
+  const hasExplicitHome = Object.hasOwn(cfg, 'HOME') || Object.hasOwn(proc, 'HOME');
+  const effectiveHome = hasExplicitHome ? readVal('HOME') : homeDir;
   const tokenPath = xdgHome
     ? path.join(xdgHome, 'ariq', 'token')
-    : homeDir
-      ? path.join(homeDir, '.config', 'ariq', 'token')
+    : effectiveHome
+      ? path.join(effectiveHome, '.config', 'ariq', 'token')
       : null;
   const tokenLabel = xdgHome ? 'file:$XDG_CONFIG_HOME/ariq/token' : 'file:~/.config/ariq/token';
 
   let tokenFileStatus = 'absent';
+  let tokenFileValid = false;
   if (tokenPath) {
     try {
       const st = fs.lstatSync(tokenPath);
@@ -237,7 +246,12 @@ export function inspectDoctorGithubAuth({
         tokenFileStatus = 'symlink_or_non_regular';
       } else {
         const content = fs.readFileSync(tokenPath, 'utf8').trim();
-        tokenFileStatus = content ? 'present_non_empty' : 'present_empty';
+        if (!content) {
+          tokenFileStatus = 'present_empty';
+        } else {
+          tokenFileStatus = 'present_non_empty';
+          tokenFileValid = VALID_TOKEN.test(content);
+        }
       }
     } catch (err) {
       const code = err && typeof err === 'object' ? err.code : undefined;
@@ -281,13 +295,25 @@ export function inspectDoctorGithubAuth({
   let note =
     'No env/file token detected; ARIQ may fall back to `gh auth token` at runtime (not executed by doctor). Prefer a public-only read-only Fine-grained PAT or set ARIQ_ANONYMOUS=1.';
   if (hasOwnToken) {
-    mode = 'authenticated';
-    credentialSource = 'env:ARIQ_GITHUB_TOKEN';
-    note = 'Configured via ARIQ_GITHUB_TOKEN (value not inspected or logged). Restart the host after changing credentials.';
+    if (VALID_TOKEN.test(ownToken)) {
+      mode = 'authenticated';
+      credentialSource = 'env:ARIQ_GITHUB_TOKEN';
+      note = 'Configured via ARIQ_GITHUB_TOKEN (value not inspected or logged). Restart the host after changing credentials.';
+    } else {
+      mode = 'error';
+      credentialSource = 'invalid:env:ARIQ_GITHUB_TOKEN';
+      note = 'ARIQ_GITHUB_TOKEN contains invalid characters (spaces or non-ASCII); ARIQ will reject it at runtime (value redacted).';
+    }
   } else if (tokenFileStatus === 'present_non_empty') {
-    mode = 'authenticated';
-    credentialSource = tokenLabel;
-    note = `Configured via ${tokenLabel} (value not inspected or logged). Restart the host after changing credentials.`;
+    if (tokenFileValid) {
+      mode = 'authenticated';
+      credentialSource = tokenLabel;
+      note = `Configured via ${tokenLabel} (value not inspected or logged). Restart the host after changing credentials.`;
+    } else {
+      mode = 'error';
+      credentialSource = `invalid:${tokenLabel}`;
+      note = `Token file (${tokenLabel}) contains invalid characters (spaces or non-ASCII); ARIQ will reject it at runtime (value redacted).`;
+    }
   } else if (tokenFileStatus === 'unreadable') {
     mode = 'error';
     credentialSource = 'file_unreadable';
@@ -297,9 +323,15 @@ export function inspectDoctorGithubAuth({
     credentialSource = 'file_symlink_or_non_regular';
     note = `Token file (${tokenLabel}) is a symlink or non-regular file; doctor did not read it.`;
   } else if (hasGithubToken) {
-    mode = 'authenticated';
-    credentialSource = 'env:GITHUB_TOKEN';
-    note = 'Configured via GITHUB_TOKEN (value not inspected or logged). Restart the host after changing credentials.';
+    if (VALID_TOKEN.test(githubToken)) {
+      mode = 'authenticated';
+      credentialSource = 'env:GITHUB_TOKEN';
+      note = 'Configured via GITHUB_TOKEN (value not inspected or logged). Restart the host after changing credentials.';
+    } else {
+      mode = 'error';
+      credentialSource = 'invalid:env:GITHUB_TOKEN';
+      note = 'GITHUB_TOKEN contains invalid characters (spaces or non-ASCII); ARIQ will reject it at runtime (value redacted).';
+    }
   } else if (ghFallbackDisabled) {
     mode = 'anonymous';
     credentialSource = 'none';

@@ -128,6 +128,7 @@ async function runReadFile(
   }
 
   const preflight = emitDeepQuotaPreflight(source, budget, scope, 'repo');
+  const quotaFor = (force = false) => (preflight.warned || force) ? source.getQuotaSnapshot?.() : undefined;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
   try {
@@ -139,6 +140,7 @@ async function runReadFile(
     }
 
     if (!budget.canMakeRequest(1, scope)) {
+      const quotaSnapshot = quotaFor();
       return {
         status: 'budget_capped',
         repo,
@@ -147,6 +149,7 @@ async function runReadFile(
         permalink: null,
         evidenceType: 'unknown',
         content: null,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
@@ -159,6 +162,7 @@ async function runReadFile(
     );
 
     if (fileRes.kind === 'missing') {
+      const quotaSnapshot = quotaFor();
       return {
         status: 'empty',
         repo,
@@ -168,6 +172,7 @@ async function runReadFile(
         evidenceType: 'unknown',
         note: 'File not found at this commit.',
         content: null,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
@@ -175,6 +180,7 @@ async function runReadFile(
     }
 
     if (fileRes.kind === 'directory') {
+      const quotaSnapshot = quotaFor();
       return {
         status: 'ok',
         repo,
@@ -185,6 +191,7 @@ async function runReadFile(
         note: 'Path is a directory; entries returned.',
         content: null,
         directoryEntries: fileRes.entries,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope),
@@ -193,6 +200,7 @@ async function runReadFile(
 
     if (fileRes.kind === 'binary') {
       scope.addGap(`Skipped binary/oversized file ${repo}@${ref}:${repoPath} (${fileRes.reason}).`);
+      const quotaSnapshot = quotaFor();
       return {
         status: 'budget_capped',
         repo,
@@ -203,6 +211,7 @@ async function runReadFile(
         note: fileRes.reason,
         content: null,
         sizeBytes: fileRes.sizeBytes,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
@@ -219,6 +228,7 @@ async function runReadFile(
         : '';
       const reason = `${sliced.reason}${truncNote}`;
       scope.addGap(`${repo}@${ref}:${repoPath}: ${reason}`);
+      const quotaSnapshot = quotaFor();
       return {
         status: 'out_of_range',
         repo,
@@ -232,6 +242,7 @@ async function runReadFile(
         sizeBytes: fileRes.sizeBytes,
         truncated: fileRes.truncated,
         outOfRange: true,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
@@ -282,7 +293,7 @@ async function runReadFile(
     }
     const note = noteParts.length > 0 ? noteParts.join(' ') : undefined;
 
-    const quotaSnapshot = preflight.warned ? source.getQuotaSnapshot?.() : undefined;
+    const quotaSnapshot = quotaFor();
     return {
       status: 'ok',
       repo,
@@ -312,7 +323,7 @@ async function runReadFile(
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Failed to read ${repo}:${repoPath}: ${error instanceof Error ? error.message : 'error'}`);
-    const quotaSnapshot = status === 'rate_limited' ? source.getQuotaSnapshot?.() : undefined;
+    const quotaSnapshot = quotaFor(status === 'rate_limited');
     return {
       status,
       repo,

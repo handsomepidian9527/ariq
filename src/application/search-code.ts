@@ -92,6 +92,7 @@ async function runSearchCode(
   }
 
   const preflight = emitDeepQuotaPreflight(source, budget, scope, 'code_search');
+  const quotaFor = (force = false) => (preflight.warned || force) ? source.getQuotaSnapshot?.() : undefined;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
   try {
@@ -103,7 +104,8 @@ async function runSearchCode(
     }
 
     if (!budget.canMakeRequest(1, scope)) {
-      return { status: 'budget_capped', repo, pinnedCommitSha: null, verificationRef: ref, mode: 'none', matches: [], totalCount: 0, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
+      const quotaSnapshot = quotaFor();
+      return { status: 'budget_capped', repo, pinnedCommitSha: null, verificationRef: ref, mode: 'none', matches: [], totalCount: 0, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
     }
 
     const res = await runMetered(budget, scope, controller.signal, (opts) =>
@@ -122,7 +124,7 @@ async function runSearchCode(
         : res.matches.length === 0
           ? 'empty'
           : 'ok';
-    const quotaSnapshot = preflight.warned ? source.getQuotaSnapshot?.() : undefined;
+    const quotaSnapshot = quotaFor();
     return {
       status,
       repo,
@@ -142,7 +144,7 @@ async function runSearchCode(
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Code search failed for ${repo}: ${error instanceof Error ? error.message : 'error'}`);
-    const quotaSnapshot = status === 'rate_limited' ? source.getQuotaSnapshot?.() : undefined;
+    const quotaSnapshot = quotaFor(status === 'rate_limited');
     return { status, repo, pinnedCommitSha: null, mode: 'none', matches: [], totalCount: 0, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
   } finally {
     clearTimeout(timer);

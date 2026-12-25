@@ -8,7 +8,7 @@ import { BudgetTracker } from '../../src/domain/budget.ts';
 import { DEPTH_PRESETS } from '../../src/domain/depth.ts';
 import { GitHubRestSource } from '../../src/infrastructure/github/github-rest-source.ts';
 
-const NOW = 1_700_000_000_000;
+const NOW = Math.floor(Date.now() / 1000) * 1000;
 const RESET_EPOCH = Math.floor(NOW / 1000) + 3600;
 const SHA = 'a'.repeat(40);
 const REPO = 'acme/quota-demo';
@@ -176,10 +176,124 @@ describe('GitHub quota header tracking and deep-mode preflight', () => {
     expect(c.gaps.join(' ')).toContain('authenticated_code_search remaining is 0');
     expect(c.githubQuota?.buckets.authenticated_code_search?.remaining).toBe(0);
 
-    // Ensure inspectRepo and readFile compile & pass through cleanly
-    const ins = await inspectRepo({ source, budget }, { repo: REPO, ref: SHA });
+    // Dedicated fresh-budget checks for inspectRepo and readFile (including missing early return and rate-limited subrequest)
+    const freshInspectBudget = new BudgetTracker('deep', { ...DEPTH_PRESETS.deep });
+    const ins = await inspectRepo({ source, budget: freshInspectBudget }, { repo: REPO, ref: SHA });
     expect(ins.repo).toBe(REPO);
-    const rf = await readFile({ source, budget }, { repo: REPO, path: 'README.md', ref: SHA });
+    expect(ins.gaps.join(' ')).toContain('authenticated_core remaining (10)');
+    expect(ins.githubQuota?.buckets.authenticated_core?.remaining).toBe(10);
+
+    const freshReadBudget = new BudgetTracker('deep', { ...DEPTH_PRESETS.deep });
+    const rf = await readFile({ source, budget: freshReadBudget }, { repo: REPO, path: 'README.md', ref: SHA });
     expect(rf.repo).toBe(REPO);
+    expect(rf.gaps.join(' ')).toContain('authenticated_core remaining (10)');
+    expect(rf.githubQuota?.buckets.authenticated_core?.remaining).toBe(10);
+
+    // Non-rate-limited missing file early return still carries githubQuota when preflight warned
+    const missingSource = new GitHubRestSource({
+      token: 'synthetic-token',
+      version: 'fixture',
+      clock: { now: () => NOW, sleep: async () => {} },
+      fetch: async (input, init) => {
+        const { pathname } = new URL(String(input));
+        const auth = new Headers(init?.headers).has('Authorization');
+        if (pathname === `/repos/${REPO}` && !auth) {
+          return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), { status: 403, headers: hdrs(60, 0, 60, 'core') });
+        }
+        if (pathname === `/repos/${REPO}` && auth) {
+          return new Response(JSON.stringify({ full_name: REPO, private: false, visibility: 'public' }), { status: 200, headers: hdrs(5000, 5, 4995, 'core') });
+        }
+        return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: hdrs(5000, 4, 4996, 'core') });
+      },
+    });
+    await missingSource.repository(REPO);
+    const missingRes = await readFile({ source: missingSource, budget: new BudgetTracker('deep', { ...DEPTH_PRESETS.deep }) }, { repo: REPO, path: 'nope.txt', ref: SHA });
+    expect(missingRes.status).toBe('empty');
+    expect(missingRes.gaps.join(' ')).toContain('authenticated_core remaining (5)');
+    // Post-read visibility confirmation in releaseIfPublic runs after the 404, so the latest header reports 5
+    expect(missingRes.githubQuota?.buckets.authenticated_core?.remaining).toBe(5);
+
+    // Caught rate-limited activity subrequest still attaches githubQuota even when preflight did not warn
+    const activityLimitedSource = new GitHubRestSource({
+      token: null,
+      version: 'fixture',
+      clock: { now: () => NOW, sleep: async () => {} },
+      fetch: async (input) => {
+        const { pathname } = new URL(String(input));
+        if (pathname.endsWith('/commits')) {
+          return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), { status: 403, headers: hdrs(60, 0, 60, 'core') });
+        }
+        if (pathname === `/repos/${REPO}`) {
+          return new Response(JSON.stringify({ full_name: REPO, private: false, visibility: 'public', default_branch: 'main' }), { status: 200, headers: hdrs(60, 55, 5, 'core') });
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: hdrs(60, 54, 6, 'core') });
+      },
+    });
+    const actRes = await inspectRepo(
+      { source: activityLimitedSource, budget: new BudgetTracker('standard', { ...DEPTH_PRESETS.standard }) },
+      { repo: REPO, ref: SHA, includeCi: false },
+    );
+    expect(actRes.gaps.join(' ')).toContain('Activity lookup rate limited');
+    expect(actRes.githubQuota?.buckets.anonymous_core?.remaining).toBeDefined();
+  });
+
+  it('ignores out-of-range X-RateLimit-Reset values without failing successful responses', async () => {
+    const source = new GitHubRestSource({
+      token: null,
+      version: 'fixture',
+      clock: { now: () => NOW, sleep: async () => {} },
+      fetch: async () => new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: {
+          'content-type': 'application/json',
+          'x-ratelimit-limit': '10',
+          'x-ratelimit-remaining': '9',
+          'x-ratelimit-used': '1',
+          'x-ratelimit-resource': 'search',
+          'x-ratelimit-reset': '999999999999999',
+        },
+      }),
+    });
+
+    const out = await source.search('csv', 5);
+    expect(out).toEqual([]);
+    expect(source.getQuotaSnapshot().buckets.anonymous_search).toMatchObject({ limit: 10, remaining: 9, resetAt: null });
+  });
+
+  it('ignores expired quota resetAt observations and surfaces active anonymous secondary pauses in deep preflight', async () => {
+    const expiredReset = Math.floor((Date.now() - 60_000) / 1000);
+    const expiredSource = new GitHubRestSource({
+      token: 'synthetic-token',
+      version: 'fixture',
+      clock: { now: () => Date.now(), sleep: async () => {} },
+      fetch: async () => new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: hdrs(30, 0, 30, 'search', expiredReset),
+      }),
+    });
+    await expiredSource.search('seed', 5);
+    const expiredRes = await searchRepos(
+      { source: expiredSource, budget: new BudgetTracker('deep', { ...DEPTH_PRESETS.deep }) },
+      { queries: ['csv'] },
+    );
+    expect(expiredRes.gaps.join(' ')).not.toContain('authenticated_search remaining is low');
+
+    const nowMs = NOW;
+    const anonSecondary = new GitHubRestSource({
+      token: null,
+      version: 'fixture',
+      clock: { now: () => nowMs, sleep: async () => {} },
+      fetch: async () => new Response(
+        JSON.stringify({ message: 'You have exceeded a secondary rate limit.' }),
+        { status: 403, headers: { 'retry-after': '60', 'x-ratelimit-resource': 'search' } },
+      ),
+    });
+    await anonSecondary.search('seed', 5).catch(() => {});
+    const budget = new BudgetTracker('deep', { ...DEPTH_PRESETS.deep });
+    const scope = budget.beginCall();
+    const { emitDeepQuotaPreflight } = await import('../../src/application/quota-preflight.ts');
+    const pre = emitDeepQuotaPreflight(anonSecondary, budget, scope, 'search', nowMs);
+    expect(pre.warned).toBe(true);
+    expect(scope.gaps.join(' ')).toContain('secondary rate-limit pause is active for anonymous_search');
   });
 });

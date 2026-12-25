@@ -98,4 +98,60 @@ describe('doctor GitHub auth inspection (zero secret leakage)', () => {
       credentialSource: 'none',
     });
   });
+
+  it('matches token.ts when configEnv overrides ARIQ_ANONYMOUS or HOME, and rejects invalid tokens cleanly', () => {
+    const defaultHome = makeHome();
+    const customHome = makeHome();
+    fs.mkdirSync(path.join(defaultHome, '.config', 'ariq'), { recursive: true });
+    fs.writeFileSync(path.join(defaultHome, '.config', 'ariq', 'token'), CANARY_B, { mode: 0o600 });
+
+    // configEnv ARIQ_ANONYMOUS='0' overrides inherited processEnv ARIQ_ANONYMOUS='1'
+    const overrideAnon = inspectDoctorGithubAuth({
+      configEnv: { ARIQ_ANONYMOUS: '0' },
+      processEnv: { ARIQ_ANONYMOUS: '1', ARIQ_GITHUB_TOKEN: CANARY_A },
+      homeDir: defaultHome,
+    });
+    expect(overrideAnon.mode).toBe('authenticated');
+    expect(overrideAnon.forcedAnonymousBy).toBeNull();
+    expect(overrideAnon.credentialSource).toBe('env:ARIQ_GITHUB_TOKEN');
+
+    // configEnv HOME overrides default homeDir
+    const otherHome = inspectDoctorGithubAuth({
+      configEnv: { HOME: customHome },
+      processEnv: {},
+      homeDir: defaultHome,
+    });
+    expect(otherHome.tokenFilePresent).toBe(false);
+    expect(otherHome.credentialSource).toBe('gh_cli_fallback_unchecked');
+    expect(JSON.stringify(otherHome)).not.toContain(customHome);
+
+    // configEnv HOME='' clears default fallback path
+    const clearedHome = inspectDoctorGithubAuth({
+      configEnv: { HOME: '' },
+      processEnv: { ARIQ_NO_GH_TOKEN: '1' },
+      homeDir: defaultHome,
+    });
+    expect(clearedHome.tokenFilePresent).toBe(false);
+    expect(clearedHome.mode).toBe('anonymous');
+
+    // Invalid token containing whitespace or non-ASCII reports error without leaking value
+    const badEnv = 'ghp_BAD TOKEN WITH SPACES';
+    const invalidRes = inspectDoctorGithubAuth({
+      processEnv: { ARIQ_GITHUB_TOKEN: badEnv },
+      homeDir: customHome,
+    });
+    expect(invalidRes.mode).toBe('error');
+    expect(invalidRes.anonymous).toBe(false);
+    expect(invalidRes.credentialSource).toBe('invalid:env:ARIQ_GITHUB_TOKEN');
+    expect(JSON.stringify(invalidRes)).not.toContain(badEnv);
+
+    // Invalid token file also reports error without leaking value
+    fs.mkdirSync(path.join(customHome, '.config', 'ariq'), { recursive: true });
+    const badFile = 'github_pat_不合法值';
+    fs.writeFileSync(path.join(customHome, '.config', 'ariq', 'token'), badFile, { mode: 0o600 });
+    const invalidFileRes = inspectDoctorGithubAuth({ processEnv: {}, homeDir: customHome });
+    expect(invalidFileRes.mode).toBe('error');
+    expect(invalidFileRes.credentialSource).toBe('invalid:file:~/.config/ariq/token');
+    expect(JSON.stringify(invalidFileRes)).not.toContain(badFile);
+  });
 });

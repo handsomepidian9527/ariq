@@ -195,11 +195,13 @@ export class GitHubRestSource implements RepositorySource {
     }
     const bucket = this.classifyQuotaBucket(path, sentWithToken, resourceHeader);
     const prev = this.quotaBuckets[bucket];
+    const resetDate = resetEpoch && resetEpoch > 0 ? new Date(resetEpoch * 1000) : null;
+    const resetAt = resetDate && Number.isFinite(resetDate.getTime()) ? resetDate.toISOString() : (prev?.resetAt ?? null);
     this.quotaBuckets[bucket] = {
       limit: limit ?? prev?.limit ?? null,
       remaining: remaining ?? prev?.remaining ?? null,
       used: used ?? prev?.used ?? null,
-      resetAt: resetEpoch && resetEpoch > 0 ? new Date(resetEpoch * 1000).toISOString() : (prev?.resetAt ?? null),
+      resetAt,
       observedAt: new Date(this.clock.now()).toISOString(),
       ...(prev?.secondaryLimitedUntil ? { secondaryLimitedUntil: prev.secondaryLimitedUntil } : {}),
     };
@@ -714,14 +716,16 @@ export class GitHubRestSource implements RepositorySource {
     if (retryAfter !== null) {
       const secs = Number(retryAfter);
       if (Number.isFinite(secs) && secs >= 0) {
-        return new Date(this.clock.now() + secs * 1000);
+        const d = new Date(this.clock.now() + secs * 1000);
+        if (Number.isFinite(d.getTime())) return d;
       }
     }
     const resetHeader = response.headers.get('x-ratelimit-reset');
     if (resetHeader !== null) {
       const epochSecs = Number(resetHeader);
       if (Number.isFinite(epochSecs) && epochSecs > 0) {
-        return new Date(epochSecs * 1000);
+        const d = new Date(epochSecs * 1000);
+        if (Number.isFinite(d.getTime())) return d;
       }
     }
     return null;

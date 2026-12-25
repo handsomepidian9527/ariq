@@ -116,6 +116,7 @@ async function runInspectRepo(
   budget.consumeDeepInspect();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
+  let anyRateLimited = false;
 
   try {
     const candidate = shortenDescription(
@@ -130,6 +131,7 @@ async function runInspectRepo(
           source.resolveCommitSha(repo, effectiveRef, opts),
         );
       } catch (err) {
+        if (err instanceof SourceRateLimitedError) anyRateLimited = true;
         scope.addGap(`Could not resolve pinned commit SHA for ${repo}@${effectiveRef}: ${safeMsg(err)}`);
       }
     }
@@ -169,6 +171,7 @@ async function runInspectRepo(
           })
           .catch((err) => {
             if (err instanceof SourceRateLimitedError) {
+              anyRateLimited = true;
               scope.addGap(`Activity lookup rate limited for ${repo}.`);
             } else {
               scope.addGap(`Activity lookup unavailable for ${repo}: ${safeMsg(err)}`);
@@ -188,6 +191,7 @@ async function runInspectRepo(
             }
           })
           .catch((err) => {
+            if (err instanceof SourceRateLimitedError) anyRateLimited = true;
             topLevelTreeStatus = err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
             scope.addGap(`Top-level tree unavailable for ${repo}: ${safeMsg(err)}`);
           }),
@@ -218,6 +222,7 @@ async function runInspectRepo(
             };
           })
           .catch((err) => {
+            if (err instanceof SourceRateLimitedError) anyRateLimited = true;
             scope.addGap(`README unavailable for ${repo}: ${safeMsg(err)}`);
           }),
       );
@@ -234,6 +239,7 @@ async function runInspectRepo(
             };
           })
           .catch((err) => {
+            if (err instanceof SourceRateLimitedError) anyRateLimited = true;
             ciRuns = {
               status: err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed',
               scopeNote: `CI run lookup unavailable: ${safeMsg(err)}`,
@@ -282,6 +288,7 @@ async function runInspectRepo(
             };
           }
         } catch (err) {
+          if (err instanceof SourceRateLimitedError) anyRateLimited = true;
           scope.addGap(`Auto-read of ${licensePath} failed for ${repo}: ${safeMsg(err)}`);
         }
       }
@@ -301,7 +308,7 @@ async function runInspectRepo(
         : `README omitted for progressive disclosure (readmeMode="none"). Use ariq_read_file on "${readmePath ?? 'README.md'}" (or specific source files) with ref="${refForRead}" only if needed.`
       : undefined;
 
-    const quotaSnapshot = preflight.warned || (topLevelTreeStatus as SourceStatus) === 'rate_limited' || (ciRuns.status as SourceStatus) === 'rate_limited'
+    const quotaSnapshot = preflight.warned || anyRateLimited
       ? source.getQuotaSnapshot?.()
       : undefined;
 
@@ -330,7 +337,7 @@ async function runInspectRepo(
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Failed to inspect ${repo}: ${safeMsg(error)}`);
-    const quotaSnapshot = status === 'rate_limited' ? source.getQuotaSnapshot?.() : undefined;
+    const quotaSnapshot = preflight.warned || status === 'rate_limited' ? source.getQuotaSnapshot?.() : undefined;
     return emptyResult(repo, requestedRef, status, budget, scope, quotaSnapshot);
   } finally {
     clearTimeout(timer);
