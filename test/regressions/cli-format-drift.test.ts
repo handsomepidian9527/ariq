@@ -1,0 +1,118 @@
+import * as fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+// @ts-expect-error JS CLI
+import { manage, parseAgyMcpListMatch, parseClaudeMcpGet, parseCodexMcpGetJson } from '../../scripts/scoped-manager.mjs';
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const r of roots.splice(0)) fs.rmSync(r, { recursive: true, force: true });
+});
+
+describe('host CLI output format-drift safe degradation', () => {
+  describe('parseClaudeMcpGet', () => {
+    const entry = { command: '/opt/node', args: ['/Users/First Last/proj/.ariq-local/claude/server.mjs'] };
+    const fmt = (lines: string[]) => lines.join('\n') + '\n';
+
+    it('accepts ANSI-colored status and quoted paths with spaces', () => {
+      const out = fmt([
+        '\x1b[1mariq:\x1b[0m',
+        '  Scope: Project config (shared via .mcp.json)',
+        '  Status: \x1b[32m✔ Connected\x1b[0m',
+        '  Type: stdio',
+        '  Command: /opt/node',
+        `  Args: "${entry.args[0]}"`,
+      ]);
+      expect(parseClaudeMcpGet(out, entry)).toBe('verified');
+    });
+
+    it('fails closed to not_verified on future JSON output or renamed headers', () => {
+      expect(parseClaudeMcpGet(JSON.stringify({ name: 'ariq', status: 'connected' }), entry)).toBe('not_verified');
+      expect(parseClaudeMcpGet('NAME   STATUS\nariq   connected\n', entry)).toBe('not_verified');
+      expect(parseClaudeMcpGet('Unexpected CLI output banner', entry)).toBe('not_verified');
+    });
+
+    it('reports other_scope_or_missing for empty or explicit not-found output', () => {
+      expect(parseClaudeMcpGet('', entry)).toBe('other_scope_or_missing');
+      expect(parseClaudeMcpGet('No MCP server named "ariq" found', entry)).toBe('other_scope_or_missing');
+    });
+
+    it('rejects extra arguments, unclosed quotes, and mismatched paths', () => {
+      const withExtra = fmt([
+        'ariq:',
+        '  Scope: Project config (shared via .mcp.json)',
+        '  Status: ✔ Connected',
+        '  Type: stdio',
+        '  Command: /opt/node',
+        `  Args: "${entry.args[0]}" --evil`,
+      ]);
+      expect(parseClaudeMcpGet(withExtra, entry)).toBe('different_entry');
+
+      const unclosed = fmt([
+        'ariq:',
+        '  Scope: Project config (shared via .mcp.json)',
+        '  Status: ✔ Connected',
+        '  Type: stdio',
+        '  Command: /opt/node',
+        `  Args: "${entry.args[0]}`,
+      ]);
+      expect(parseClaudeMcpGet(unclosed, entry)).toBe('different_entry');
+    });
+  });
+
+  describe('parseAgyMcpListMatch', () => {
+    const entry = { command: '/usr/bin/node', args: ['/dir with spaces/ariq/server.mjs'] };
+    const header = 'NAME  TYPE   STATUS   COMMAND/URL\n';
+
+    it('accepts ANSI codes and quoted paths with spaces', () => {
+      expect(parseAgyMcpListMatch(header + `\x1b[32mariq\x1b[0m  stdio  \x1b[32menabled\x1b[0m  /usr/bin/node "${entry.args[0]}"\n`, entry)).toBe(true);
+    });
+
+    it('fails closed on JSON output, swapped columns, or malformed rows', () => {
+      expect(parseAgyMcpListMatch(JSON.stringify([{ name: 'ariq', type: 'stdio', status: 'enabled' }]), entry)).toBe(false);
+      expect(parseAgyMcpListMatch(header + `ariq  enabled  stdio  /usr/bin/node "${entry.args[0]}"\n`, entry)).toBe(false);
+      expect(parseAgyMcpListMatch(header + `ariq  stdio  enabled  /usr/bin/node "${entry.args[0]}" --extra\n`, entry)).toBe(false);
+    });
+  });
+
+  describe('parseCodexMcpGetJson', () => {
+    const entry = { command: '/opt/node', args: ['/proj/.ariq-local/codex/server.mjs'], env: { ARIQ_ANONYMOUS: '1' } };
+
+    it('verifies exact matching enabled stdio JSON payload', () => {
+      const ok = JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env } });
+      expect(parseCodexMcpGetJson(ok, entry)).toBe('verified');
+    });
+
+    it('fails closed on malformed JSON, schema drift, or extra transport settings', () => {
+      const badPayloads = [
+        '',
+        'not json',
+        'null',
+        '[]',
+        JSON.stringify({ enabled: false, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env } }),
+        JSON.stringify({ enabled: true, config: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env } }),
+        JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env, cwd: '/tmp' } }),
+        JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env, env_vars: ['TOKEN'] } }),
+        JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: { ARIQ_ANONYMOUS: '1', EXTRA: '1' } } }),
+      ];
+      for (const payload of badPayloads) {
+        expect(parseCodexMcpGetJson(payload, entry)).toBe('not_verified');
+      }
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')('doctor degrades safely with nextStep and never leaks raw garbled CLI stdout', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ariq-drift-'));
+    roots.push(root);
+    await manage({ action: 'install', host: 'claude', scope: 'project', root });
+    const fakeCli = path.join(root, 'fake-claude');
+    const canary = 'CANARY-RAW-CLI-OUTPUT-991';
+    fs.writeFileSync(fakeCli, `#!/bin/sh\necho '${canary} completely redesigned format'\n`, { mode: 0o755 });
+    const d = await manage({ action: 'doctor', host: 'claude', scope: 'project', root, hostCli: fakeCli });
+    expect(d.ok).toBe(false);
+    expect(d.effectiveHostView).toBe('not_verified');
+    expect(d.nextStep).toMatch(/unrecognized output format/i);
+    expect(JSON.stringify(d)).not.toContain(canary);
+  });
+});

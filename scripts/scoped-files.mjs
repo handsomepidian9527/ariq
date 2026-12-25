@@ -25,14 +25,14 @@ export function snapshot(anchor,p) {
   if(s.size>8*1024*1024)throw Error('File exceeds scope-manager size limit');
   return {bytes:fs.readFileSync(p),mode:s.mode&0o777};
 }
-const equal=(a,b)=>a===null||b===null?a===b:a.mode===b.mode&&a.bytes.equals(b.bytes);
+const equal=(a,b)=>a===null||b===null?a===b:(process.platform==='win32'?((a.mode&0o200)===(b.mode&0o200)):a.mode===b.mode)&&a.bytes.equals(b.bytes);
 export function tree(root) {
   const files=new Map();
   function visit(dir) {
     for(const e of fs.readdirSync(dir,{withFileTypes:true})){
       const p=path.join(dir,e.name);
       if(e.isDirectory())visit(p);
-      else if(e.isFile())files.set(path.relative(root,p),p);
+      else if(e.isFile())files.set(path.relative(root,p).split(path.sep).join('/'),p);
       else throw Error('Non-regular item inside skill; no changes');
     }
   }
