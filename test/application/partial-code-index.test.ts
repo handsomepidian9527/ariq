@@ -15,6 +15,6 @@ describe('timed-out default-branch code search',()=>{
     const v=await searchCode({source,budget},{repo:'example/test',query:'timer',ref:sha});
     expect(v.status).toBe('partial');expect(v.matches).toHaveLength(hit?1:0);
     expect(v.evidenceScope).toBe('default_branch_index');expect(v.pinnedCommitSha).toBeNull();expect(v.verificationRef).toBe(sha);
-    expect(v.gaps.join(' ')).toContain('incomplete');expect(requests).toBe(2); // one visibility lookup, then the search
+    expect(v.gaps.join(' ')).toContain('incomplete');expect(requests).toBe(3); // the search, with a visibility lookup before and after
   });
 });

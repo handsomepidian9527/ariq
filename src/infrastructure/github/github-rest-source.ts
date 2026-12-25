@@ -4,10 +4,11 @@
  * checks file size before fetching raw blobs, never leaks tokens in errors,
  * and reports every real HTTP call via `onHttpRequest`.
  *
- * Public repositories only, fail closed. Repository objects are checked by their own visibility
- * flags. Other endpoints carry no flags, so `repoRequest()` first requires confirmation: free when
- * anonymous (GitHub serves anonymous callers public repositories only) or recently confirmed,
- * otherwise one metered `/repos/{name}` lookup.
+ * Public repositories only, fail closed. No confirmation is ever carried from one tool call to the next.
+ * - Repository objects are checked by their own visibility flags.
+ * - Everything inside a repository is requested without the token first, so GitHub itself decides at
+ *   that moment that the content is public. Only when the anonymous quota is used up is the token sent;
+ *   the content is then released only if the repository is confirmed public again after the read.
  */
 
 import {
@@ -34,9 +35,8 @@ const JSON_MEDIA = 'application/vnd.github+json';
 const RAW_MEDIA = 'application/vnd.github.raw';
 const MAX_RETRY_WAIT_MS = 5_000;
 const BINARY_SNIFF_BYTES = 4_096;
-/** How long a "public" confirmation is reused before GitHub is asked again. */
-const PUBLIC_CONFIRMATION_TTL_MS = 5 * 60 * 1_000;
-const MAX_PUBLIC_CONFIRMATIONS = 500;
+/** Pause before trying without the token again when GitHub limits anonymous requests but gives no reset time. */
+const ANONYMOUS_PAUSE_MS = 60_000;
 /** Asks GitHub to leave non-public repositories out, so they cannot take up result slots or counts. */
 const PUBLIC_QUALIFIER = 'is:public';
 
@@ -108,14 +108,20 @@ interface CodeSearchJson {
   }>;
 }
 
+type RequestInitOptions = { raw?: boolean; textMatch?: boolean; allow?: number[] } & RequestOptions;
+
 export class GitHubRestSource implements RepositorySource {
   private readonly token: string | null;
   private readonly fetchFn: typeof fetch;
   private readonly clock: Clock;
   private readonly concurrency: Concurrency;
   private readonly userAgent: string;
-  /** Repository name -> time until which its "public" confirmation is reused. */
-  private readonly confirmedPublic = new Map<string, number>();
+  private anonymousPausedUntil = 0;
+  /**
+   * Repository confirmed earlier in the same tool call, which is identified by its abort signal. It only
+   * saves asking twice before a read; what a read may release never depends on it.
+   */
+  private readonly confirmedInCall = new WeakMap<AbortSignal, string>();
 
   constructor(opts: {
     token?: string | null;
@@ -157,9 +163,7 @@ export class GitHubRestSource implements RepositorySource {
         return [];
       }
       try {
-        const candidate = toCandidate(item);
-        this.confirmPublic(candidate.name);
-        return [candidate];
+        return [toCandidate(item)];
       } catch (error) {
         // One unreadable entry must not discard the whole page; report the page as partial instead.
         if (!(error instanceof InvalidRepoNameError)) throw error;
@@ -175,43 +179,65 @@ export class GitHubRestSource implements RepositorySource {
     return toCandidate(await this.fetchPublicRepository(name, opts));
   }
 
-  /** The only request allowed to name a repository before it is confirmed public. */
-  private async fetchPublicRepository(name: RepoName, opts?: RequestOptions): Promise<RepoJson> {
+  private async fetchPublicRepository(name: RepoName, opts: RequestOptions = {}): Promise<RepoJson> {
+    const path = `/repos/${name}`;
     // 403 covers organization sign-on errors, which would otherwise reveal a non-public repository.
-    const res = await this.request(`/repos/${name}`, { ...opts, allow: [403, 404] });
+    const init = { ...opts, allow: [403, 404] };
+    const res = (await this.requestWithoutToken(path, init)) ?? (await this.request(path, init));
     const data = res.ok ? await readJson<RepoJson>(res) : null;
-    if (classifyVisibility(data) !== 'public') {
-      this.confirmedPublic.delete(name.toLowerCase());
-      throw new SourceNotPublicError();
-    }
-    this.confirmPublic(name);
+    if (classifyVisibility(data) !== 'public') throw new SourceNotPublicError();
+    if (opts.signal) this.confirmedInCall.set(opts.signal, name);
     return data!;
   }
 
-  private confirmPublic(name: RepoName): void {
-    if (!this.isAuthenticated) return;
-    const key = name.toLowerCase();
-    this.confirmedPublic.delete(key);
-    if (this.confirmedPublic.size >= MAX_PUBLIC_CONFIRMATIONS) {
-      this.confirmedPublic.delete(this.confirmedPublic.keys().next().value!);
-    }
-    this.confirmedPublic.set(key, this.clock.now() + PUBLIC_CONFIRMATION_TTL_MS);
-  }
-
-  private async ensurePublic(name: RepoName, opts?: RequestOptions): Promise<void> {
-    if (!this.isAuthenticated) return;
-    if ((this.confirmedPublic.get(name.toLowerCase()) ?? 0) > this.clock.now()) return;
-    await this.fetchPublicRepository(name, opts);
-  }
-
   /** Every request for something inside a repository goes through here. */
-  private async repoRequest(
-    name: RepoName,
-    suffix: string,
-    opts?: Parameters<GitHubRestSource['request']>[1],
-  ): Promise<Response> {
-    await this.ensurePublic(name, { signal: opts?.signal, onHttpRequest: opts?.onHttpRequest });
-    return this.request(`/repos/${name}${suffix}`, opts);
+  private async repoRequest(name: RepoName, suffix: string, opts: RequestInitOptions = {}): Promise<Response> {
+    const path = `/repos/${name}${suffix}`;
+    if (!this.isAuthenticated) return this.request(path, opts);
+    const open = await this.requestWithoutToken(path, opts);
+    if (open) {
+      if (open.ok && opts.signal) this.confirmedInCall.set(opts.signal, name);
+      return open;
+    }
+    return this.releaseIfPublic(name, opts, () => this.request(path, opts));
+  }
+
+  /**
+   * For responses obtained with the token. The check before keeps ARIQ from asking for non-public content;
+   * the check after is the one that counts, because the repository may have changed since the first.
+   * It also runs when the read failed, so a failure says nothing about a non-public repository.
+   */
+  private async releaseIfPublic(name: RepoName, opts: RequestOptions, read: () => Promise<Response>): Promise<Response> {
+    const lookup: RequestOptions = { signal: opts.signal, onHttpRequest: opts.onHttpRequest };
+    if (!opts.signal || this.confirmedInCall.get(opts.signal) !== name) await this.fetchPublicRepository(name, lookup);
+    let response: Response | null = null;
+    let failure: SourceError | null = null;
+    try {
+      response = await read();
+    } catch (error) {
+      // Without an HTTP status, or when rate limited, the failure does not come from the repository.
+      if (!(error instanceof SourceError) || error.statusCode === null || error instanceof SourceRateLimitedError) throw error;
+      failure = error;
+    }
+    try {
+      await this.fetchPublicRepository(name, lookup);
+    } catch (error) {
+      await response?.body?.cancel().catch(() => {});
+      throw error;
+    }
+    if (failure) throw failure;
+    return response!;
+  }
+
+  /** Returns null when there is no token to fall back to anyway, or when the anonymous quota is used up. */
+  private async requestWithoutToken(path: string, opts: RequestInitOptions): Promise<Response | null> {
+    if (!this.isAuthenticated || this.clock.now() < this.anonymousPausedUntil) return null;
+    const response = await this.send(path, { ...opts, withoutToken: true });
+    const limited = this.detectRateLimit(response);
+    if (limited || response.headers.get('x-ratelimit-remaining') === '0') {
+      this.anonymousPausedUntil = this.extractResetDate(response)?.getTime() ?? this.clock.now() + ANONYMOUS_PAUSE_MS;
+    }
+    return limited ? null : this.accept(response, path, opts);
   }
 
   async resolveCommitSha(name: RepoName, ref: string, opts?: RequestOptions): Promise<string> {
@@ -229,8 +255,6 @@ export class GitHubRestSource implements RepositorySource {
     knownOpenIssuesAndPrs: number | null,
     opts?: RequestOptions,
   ): Promise<ActivityFacts> {
-    // Checked before the tasks below, whose own failures are reported as unknown values.
-    await this.ensurePublic(name, opts);
     let commitsLast90Days: number | null = null;
     let latestRelease: ActivityFacts['latestRelease'] = null;
 
@@ -246,7 +270,7 @@ export class GitHubRestSource implements RepositorySource {
         });
         commitsLast90Days = commitsRes.status === 409 ? 0 : await countItemsFromPagination(commitsRes);
       } catch (err) {
-        if (err instanceof SourceRateLimitedError) throw err;
+        if (err instanceof SourceRateLimitedError || err instanceof SourceNotPublicError) throw err;
         commitsLast90Days = null;
       }
     })();
@@ -266,7 +290,8 @@ export class GitHubRestSource implements RepositorySource {
             };
           }
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof SourceNotPublicError) throw err;
         latestRelease = null;
       }
     })();
@@ -439,16 +464,16 @@ export class GitHubRestSource implements RepositorySource {
       return this.treePathFallback(name, query, ref, opts);
     }
 
-    // Checked even though matches carry flags: an empty result has none and would still say something.
+    // Code search always needs the token. Matches carry flags, but an empty result has none and would still
+    // say something, so the repository is confirmed as well.
     // `is:public` is not an option here: GitHub code search does not support it and returns nothing.
-    await this.ensurePublic(name, opts);
     const q = `${query} repo:${name}`;
     const params = new URLSearchParams({ q, per_page: '15' });
-    const res = await this.request(`/search/code?${params.toString()}`, {
+    const res = await this.releaseIfPublic(name, opts ?? {}, () => this.request(`/search/code?${params.toString()}`, {
       ...opts,
       textMatch: true,
       allow: [401, 403],
-    });
+    }));
 
     if (res.status === 401 || res.status === 403) {
       if (this.detectRateLimit(res)) {
@@ -462,7 +487,6 @@ export class GitHubRestSource implements RepositorySource {
       throw new SourceError('Code-search response missing a valid listing.');
     }
     if (data.items.some((item) => classifyVisibility(item.repository) !== 'public')) {
-      this.confirmedPublic.delete(name.toLowerCase());
       throw new SourceNotPublicError();
     }
     const matches = data.items.map((item) => ({
@@ -512,7 +536,7 @@ export class GitHubRestSource implements RepositorySource {
 
   private async request(
     path: string,
-    opts: { raw?: boolean; textMatch?: boolean; allow?: number[] } & RequestOptions = {},
+    opts: RequestInitOptions = {},
   ): Promise<Response> {
     let response = await this.send(path, opts);
     if (this.detectRateLimit(response)) {
@@ -531,6 +555,10 @@ export class GitHubRestSource implements RepositorySource {
       }
     }
 
+    return this.accept(response, path, opts);
+  }
+
+  private accept(response: Response, path: string, opts: RequestInitOptions): Response {
     if (response.ok || opts.allow?.includes(response.status)) {
       return response;
     }
@@ -541,7 +569,7 @@ export class GitHubRestSource implements RepositorySource {
 
   private async send(
     path: string,
-    opts: { raw?: boolean; textMatch?: boolean } & RequestOptions,
+    opts: RequestInitOptions & { withoutToken?: boolean },
   ): Promise<Response> {
     return this.concurrency.run(async () => {
       const targetUrl = assertAllowedGitHubApiUrl(`${API_BASE}${path}`);
@@ -554,7 +582,7 @@ export class GitHubRestSource implements RepositorySource {
         'User-Agent': this.userAgent,
         'X-GitHub-Api-Version': '2022-11-28',
       };
-      if (this.token) {
+      if (this.token && !opts.withoutToken) {
         headers['Authorization'] = `Bearer ${this.token}`;
       }
 

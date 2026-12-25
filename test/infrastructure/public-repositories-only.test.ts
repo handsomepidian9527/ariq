@@ -1,7 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
+import { listTree } from '../../src/application/list-tree.ts';
 import { SourceNotPublicError } from '../../src/application/ports/repository-source.ts';
+import { readFile } from '../../src/application/read-file.ts';
+import { searchCode } from '../../src/application/search-code.ts';
+import { BudgetTracker } from '../../src/domain/budget.ts';
+import { DEPTH_PRESETS } from '../../src/domain/depth.ts';
 import { classifyVisibility } from '../../src/domain/visibility.ts';
 import { GitHubRestSource } from '../../src/infrastructure/github/github-rest-source.ts';
 import { createAriqMcpServer } from '../../src/infrastructure/mcp/server.ts';
@@ -13,6 +18,7 @@ const REPO = 'synthetic-org/target';
 const CANARY = 'CANARY-7731';
 const base = { stargazers_count: 0, archived: false, created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] };
 const openRepo = { ...base, full_name: 'synthetic-org/open', html_url: 'https://github.com/synthetic-org/open', description: 'csv tool', private: false, visibility: 'public', default_branch: 'main' };
+const PUBLIC = { private: false, visibility: 'public' };
 const target = (flags: object) => ({
   ...base, full_name: REPO, html_url: `https://github.com/${REPO}?${CANARY}`, description: `csv ${CANARY}`,
   topics: [CANARY.toLowerCase()], language: CANARY, default_branch: CANARY, license: { spdx_id: CANARY }, open_issues_count: 7731, ...flags,
@@ -34,27 +40,46 @@ const UNKNOWN: Array<[string, object]> = [
   ['unrecognised visibility', { private: false, visibility: 'restricted' }],
 ];
 
-/** Synthetic GitHub. Without `lookup`, `/repos/{target}` returns the target with the given flags. */
-function world(flags: object, opts: { token?: string | null; lookup?: () => Response; now?: () => number; items?: unknown[] } = {}) {
+type State = object | 'missing';
+const NOT_FOUND = () => Response.json({ message: 'Not Found' }, { status: 404 });
+
+/**
+ * Synthetic GitHub. Like the real one, it shows a non-public repository only to requests with a token.
+ * `state` is what GitHub reports about the target now; `next` replaces it from request number `from` on.
+ * `quotaUsedUp` refuses every request without a token, so ARIQ has to fall back to the token.
+ */
+function world(flags: State, opts: {
+  token?: string | null; quotaUsedUp?: boolean; next?: State; from?: number;
+  lookup?: () => Response; now?: () => number; items?: unknown[];
+} = {}) {
   const requests: string[] = [];
-  const state = { flags };
-  const fetchFn = async (input: unknown) => {
-    const url = new URL(String(input));
-    requests.push(url.pathname);
-    if (url.pathname === '/search/repositories') return Response.json({ incomplete_results: false, items: opts.items ?? [target(state.flags), openRepo] });
-    if (url.pathname === `/repos/${REPO}`) return opts.lookup ? opts.lookup() : Response.json(target(state.flags));
-    if (url.pathname === '/search/code') {
-      return Response.json({ total_count: 7731, items: [{ path: `${CANARY}.ts`, html_url: CANARY, text_matches: [{ fragment: CANARY }], repository: target(state.flags) }] });
+  const withToken: string[] = [];
+  const state = { flags, quotaUsedUp: opts.quotaUsedUp ?? false };
+  const fetchFn = async (input: unknown, init?: RequestInit) => {
+    const { pathname } = new URL(String(input));
+    requests.push(pathname);
+    const authorized = new Headers(init?.headers).has('Authorization');
+    if (authorized) withToken.push(pathname);
+    if (opts.from !== undefined && requests.length >= opts.from) state.flags = opts.next!;
+    if (pathname === '/search/repositories') return Response.json({ incomplete_results: false, items: opts.items ?? [target(state.flags as object), openRepo] });
+    if (!authorized && state.quotaUsedUp) {
+      return Response.json({}, { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor((opts.now?.() ?? Date.now()) / 1000) + 3600) } });
     }
-    if (url.pathname.startsWith(`/repos/${REPO}/`)) {
-      if (/\/commits\//.test(url.pathname)) return Response.json({ sha: SHA });
-      if (/\/commits$/.test(url.pathname)) return Response.json([{}]);
-      if (/\/releases\//.test(url.pathname)) return Response.json({ tag_name: CANARY });
-      if (/\/git\/trees\//.test(url.pathname)) return Response.json({ tree: [{ path: `${CANARY}.ts`, type: 'blob' }] });
-      if (/\/actions\/runs$/.test(url.pathname)) return Response.json({ workflow_runs: [{ name: CANARY, head_sha: SHA }] });
-      return Response.json({ type: 'file', path: CANARY, size: 11, encoding: 'base64', content: Buffer.from(CANARY).toString('base64') });
+    const isPublic = classifyVisibility(state.flags) === 'public';
+    if (state.flags === 'missing' || (!authorized && !isPublic)) return NOT_FOUND();
+    // After a change of state, only text written while the repository was not public carries the canary.
+    const text = isPublic && opts.next ? 'text-from-public-days' : CANARY;
+    const repo = JSON.parse(JSON.stringify(target(state.flags)).replaceAll(CANARY, text).replaceAll(CANARY.toLowerCase(), text)) as object;
+    if (pathname === `/repos/${REPO}`) return opts.lookup ? opts.lookup() : Response.json(repo);
+    if (pathname === '/search/code') {
+      return Response.json({ total_count: 7731, items: [{ path: `${text}.ts`, html_url: text, text_matches: [{ fragment: text }], repository: repo }] });
     }
-    return Response.json({}, { status: 404 });
+    if (/\/commits\//.test(pathname)) return Response.json({ sha: SHA });
+    if (/\/commits$/.test(pathname)) return Response.json([{}]);
+    if (/\/releases\//.test(pathname)) return Response.json({ tag_name: text });
+    if (/\/git\/trees\//.test(pathname)) return Response.json({ tree: [{ path: `${text}.ts`, type: 'blob' }] });
+    if (/\/actions\/runs$/.test(pathname)) return Response.json({ workflow_runs: [{ name: text, head_sha: SHA }] });
+    return Response.json({ type: 'file', path: text, size: text.length, encoding: 'base64', content: Buffer.from(text).toString('base64') });
   };
   const source = new GitHubRestSource({
     token: opts.token === undefined ? 'synthetic-token' : opts.token,
@@ -62,8 +87,9 @@ function world(flags: object, opts: { token?: string | null; lookup?: () => Resp
     fetch: fetchFn as typeof fetch,
     ...(opts.now ? { clock: { now: opts.now, sleep: async () => {} } } : {}),
   });
-  return { source, requests, state };
+  return { source, requests, withToken, state };
 }
+const QUOTA: Array<[string, boolean]> = [['anonymous quota left', false], ['anonymous quota used up', true]];
 
 async function callTools(source: GitHubRestSource, calls: Array<[string, Record<string, unknown>]>) {
   const server = createAriqMcpServer({ source, version: 'fixture', env: { ARIQ_EXPERIMENT_DISCOVERY: '1' } });
@@ -105,33 +131,35 @@ describe('visibility flags', () => {
 });
 
 describe('public repositories only, through the MCP tools', () => {
-  it('fixture check: a public target does reach every tool result', async () => {
-    const { source } = world({ private: false, visibility: 'public' });
+  it.each(QUOTA)('fixture check, %s: a public target does reach every tool result', async (_quota, quotaUsedUp) => {
+    const { source } = world(PUBLIC, { quotaUsedUp });
     for (const text of await callTools(source, [...SEARCH_TOOLS, ...REPO_TOOLS])) expect(text).toMatch(/CANARY-7731/i);
   });
 
-  it.each([...NON_PUBLIC, ...UNKNOWN])('%s: no tool returns anything about it, and nothing inside it is requested', async (_label, flags) => {
-    const { source, requests } = world(flags);
-    const texts = await callTools(source, [...SEARCH_TOOLS, ...REPO_TOOLS]);
-    for (const text of texts) expect(text).not.toMatch(/CANARY|7731/i);
-    for (const text of texts.slice(0, SEARCH_TOOLS.length)) {
-      expect(text).toContain('synthetic-org/open');
-      expect(text).not.toContain(REPO);
-    }
-    expect(requests.filter((path) => path.includes(REPO) && path !== `/repos/${REPO}`)).toEqual([]);
-    expect(requests).not.toContain('/search/code');
-  });
+  describe.each(QUOTA)('%s', (_quota, quotaUsedUp) => {
+    it.each([...NON_PUBLIC, ...UNKNOWN])('%s: no tool returns anything about it, and the token never asks for its content', async (_label, flags) => {
+      const { source, withToken } = world(flags, { quotaUsedUp });
+      const texts = await callTools(source, [...SEARCH_TOOLS, ...REPO_TOOLS]);
+      for (const text of texts) expect(text).not.toMatch(/CANARY|7731/i);
+      for (const text of texts.slice(0, SEARCH_TOOLS.length)) {
+        expect(text).toContain('synthetic-org/open');
+        expect(text).not.toContain(REPO);
+      }
+      expect(withToken.filter((path) => path !== '/search/repositories' && path !== `/repos/${REPO}`)).toEqual([]);
+    });
 
-  it.each<[string, () => Response]>([
-    ['private', () => Response.json(target({ private: true, visibility: 'private' }))],
-    ['internal', () => Response.json(target({ private: true, visibility: 'internal' }))],
-    ['organization sign-on error', () => Response.json({ message: `${CANARY} requires SSO` }, { status: 403 })],
-  ])('%s answers exactly like a repository that does not exist', async (_label, lookup) => {
-    const missing = world({}, { lookup: () => Response.json({}, { status: 404 }) });
-    const hidden = world({}, { lookup });
-    const [a, b] = await Promise.all([callTools(missing.source, REPO_TOOLS), callTools(hidden.source, REPO_TOOLS)]);
-    expect(b.map(stable)).toEqual(a.map(stable));
-    expect(hidden.requests).toEqual(missing.requests);
+    it.each<[string, () => Response]>([
+      ['private', () => Response.json(target({ private: true, visibility: 'private' }))],
+      ['internal', () => Response.json(target({ private: true, visibility: 'internal' }))],
+      ['organization sign-on error', () => Response.json({ message: `${CANARY} requires SSO` }, { status: 403 })],
+    ])('%s answers exactly like a repository that does not exist', async (_label, lookup) => {
+      const missing = world('missing', { quotaUsedUp });
+      const hidden = world({ private: true }, { quotaUsedUp, lookup });
+      const [a, b] = await Promise.all([callTools(missing.source, REPO_TOOLS), callTools(hidden.source, REPO_TOOLS)]);
+      expect(b.map(stable)).toEqual(a.map(stable));
+      expect(hidden.requests).toEqual(missing.requests);
+      expect(hidden.withToken).toEqual(missing.withToken);
+    });
   });
 
   it.each<[string, () => Response]>([
@@ -140,10 +168,10 @@ describe('public repositories only, through the MCP tools', () => {
     ['server error', () => Response.json({ message: CANARY }, { status: 500 })],
     ['rate limit', () => Response.json({ message: CANARY }, { status: 429, headers: { 'x-ratelimit-remaining': '0' } })],
     ['network error', () => { throw new Error(CANARY); }],
-  ])('%s during the lookup stops the call without quoting it', async (_label, lookup) => {
-    const { source, requests } = world({}, { lookup });
+  ])('%s during a lookup with the token stops the call without quoting it', async (_label, lookup) => {
+    const { source, withToken } = world(PUBLIC, { quotaUsedUp: true, lookup });
     for (const text of await callTools(source, REPO_TOOLS)) expect(text).not.toContain(CANARY);
-    expect(requests.every((path) => path === `/repos/${REPO}`)).toBe(true);
+    expect(withToken.every((path) => path === `/repos/${REPO}`)).toBe(true);
   });
 
   it('a search that matched only a non-public repository looks exactly like one that matched nothing', async () => {
@@ -167,7 +195,7 @@ describe('public repositories only, through the MCP tools', () => {
   });
 
   it('refuses extra scopes in a code search before any request, but allows the text when quoted', async () => {
-    const { source, requests } = world({ private: false, visibility: 'public' });
+    const { source, requests } = world(PUBLIC);
     const scoped = ['csv repo:other/secret', 'org:other csv', 'csv -user:me', '(enterprise:x csv)', '"a" REPO:other/secret'];
     const texts = await callTools(source, scoped.map((query) => ['ariq_search_code', { repo: REPO, query, ref: SHA }]));
     for (const text of texts) expect(text).toContain('covers only the given repository');
@@ -190,23 +218,34 @@ describe('public repositories only, in the GitHub source', () => {
   ];
 
   it('covers every method that takes a repository', () => {
-    const helpers = ['constructor', 'isAuthenticated', 'authMode', 'search', 'fetchPublicRepository', 'confirmPublic', 'ensurePublic',
-      'repoRequest', 'treePathFallback', 'request', 'send', 'detectRateLimit', 'extractResetDate'];
+    const helpers = ['constructor', 'isAuthenticated', 'authMode', 'search', 'fetchPublicRepository', 'repoRequest', 'releaseIfPublic',
+      'requestWithoutToken', 'treePathFallback', 'request', 'accept', 'send', 'detectRateLimit', 'extractResetDate'];
     const listed = Object.getOwnPropertyNames(GitHubRestSource.prototype).filter((name) => !helpers.includes(name));
     expect(listed.sort()).toEqual(methods.map(([name]) => name).sort());
   });
 
-  it.each(methods)('%s refuses a private repository after one lookup', async (_name, run) => {
-    const { source, requests } = world({ private: true, visibility: 'private' });
+  it.each(methods)('%s refuses a private repository after one lookup when the token is needed', async (_name, run) => {
+    const { source, withToken } = world({ private: true, visibility: 'private' }, { quotaUsedUp: true });
     await expect(run(source)).rejects.toThrow(SourceNotPublicError);
-    expect(requests).toEqual([`/repos/${REPO}`]);
+    expect(new Set(withToken)).toEqual(new Set([`/repos/${REPO}`]));
+  });
+
+  it('a read that fails says nothing about a repository that is no longer public', async () => {
+    let lookups = 0;
+    const source = new GitHubRestSource({ token: 'synthetic-token', version: 'fixture', fetch: async (url, init) => {
+      if (!new Headers(init?.headers).has('Authorization')) return Response.json({}, { status: 429 });
+      if (new URL(String(url)).pathname !== `/repos/${REPO}`) return Response.json({}, { status: 409 });
+      lookups += 1;
+      return Response.json(lookups === 1 ? PUBLIC : { private: true });
+    } });
+    await expect(source.tree(REPO, SHA, true)).rejects.toThrow(SourceNotPublicError);
+    expect(lookups).toBe(2);
   });
 
   it('code search drops everything when a match is not confirmed public', async () => {
-    const { source, state } = world({ private: false, visibility: 'public' });
-    await source.repository(REPO);
-    for (const flags of [{ private: true }, {}]) {
-      state.flags = flags;
+    for (const repository of [{ private: true }, {}, undefined]) {
+      const source = new GitHubRestSource({ token: 'synthetic-token', version: 'fixture', fetch: async (url) => Response.json(
+        new URL(String(url)).pathname === '/search/code' ? { items: [{ path: 'a.ts', repository }] } : PUBLIC) });
       await expect(source.searchCode(REPO, 'csv', SHA)).rejects.toThrow(SourceNotPublicError);
     }
   });
@@ -222,65 +261,101 @@ describe('public repositories only, in the GitHub source', () => {
   });
 });
 
-describe('cost of the visibility check', () => {
-  const PUBLIC = { private: false, visibility: 'public' };
-  const lookups = (requests: string[]) => requests.filter((path) => path === `/repos/${REPO}`).length;
+const CHANGES: Array<[string, State]> = [
+  ['private', { private: true, visibility: 'private' }],
+  ['internal', { private: true, visibility: 'internal' }],
+  ['unknown', {}],
+  ['404', 'missing'],
+];
 
-  it('adds one metered request to a direct read, and none after a search or inspection confirmed the repository', async () => {
-    const direct = world(PUBLIC);
-    const [text] = await callTools(direct.source, [['ariq_read_file', { repo: REPO, path: 'a.ts', ref: SHA }]]);
-    expect(direct.requests).toHaveLength(2);
-    expect(text).toContain('\\"requestsMade\\":2');
-
-    const searched = world(PUBLIC);
-    await searched.source.search('csv', 5);
-    await searched.source.file(REPO, 'a.ts', SHA, 1_000);
-    expect(lookups(searched.requests)).toBe(0);
-
-    const inspected = world(PUBLIC);
-    await callTools(inspected.source, REPO_TOOLS.slice(1, 2));
-    await inspected.source.tree(REPO, SHA, true);
-    expect(lookups(inspected.requests)).toBe(1);
+describe.each(CHANGES)('a public repository that turns %s', (_label, next) => {
+  it.each(QUOTA)('is refused by the next tool call, %s', async (_quota, quotaUsedUp) => {
+    for (const call of REPO_TOOLS) {
+      const { source, state, withToken } = world(PUBLIC, { quotaUsedUp });
+      const [before] = await callTools(source, [call]);
+      expect(before).toContain(CANARY);
+      state.flags = next;
+      withToken.length = 0;
+      const [after] = await callTools(source, [call]);
+      expect(after).not.toMatch(/CANARY|7731/i);
+      // The first call's confirmation is not reused: the token asks for visibility and nothing else.
+      expect(withToken.filter((path) => path !== `/repos/${REPO}`)).toEqual([]);
+    }
   });
 
-  it('adds nothing when anonymous, where GitHub itself serves public repositories only', async () => {
-    const { source, requests } = world(PUBLIC, { token: null });
+  it.each(QUOTA)('leaks nothing at whichever request of a tool call it happens, %s', async (_quota, quotaUsedUp) => {
+    for (const call of REPO_TOOLS) {
+      const undisturbed = world(PUBLIC, { quotaUsedUp });
+      await callTools(undisturbed.source, [call]);
+      for (let from = 1; from <= undisturbed.requests.length; from += 1) {
+        const { source } = world(PUBLIC, { quotaUsedUp, next, from });
+        const [text] = await callTools(source, [call]);
+        expect(text, `${call[0]} from request ${from}`).not.toMatch(/CANARY/i);
+      }
+    }
+  });
+});
+
+describe('token use and request budget', () => {
+  const content = (requests: string[]) => requests.filter((path) => path.startsWith(`/repos/${REPO}/`));
+  const budgetOf = (maxRequests: number) => new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxRequests });
+  const reads: Array<[string, (source: GitHubRestSource, budget: BudgetTracker) => Promise<unknown>]> = [
+    ['read file', (source, budget) => readFile({ source, budget }, { repo: REPO, path: 'a.ts' })],
+    ['read file at a commit', (source, budget) => readFile({ source, budget }, { repo: REPO, path: 'a.ts', ref: SHA })],
+    ['list tree', (source, budget) => listTree({ source, budget }, { repo: REPO, ref: SHA })],
+    ['search code', (source, budget) => searchCode({ source, budget }, { repo: REPO, query: 'csv', ref: SHA })],
+  ];
+
+  it('reads and inspects without the token while the anonymous quota lasts, at no extra cost', async () => {
+    const withTokenSet = world(PUBLIC);
+    const anonymous = world(PUBLIC, { token: null });
+    const calls = REPO_TOOLS.filter(([name]) => name !== 'ariq_search_code');
+    await callTools(withTokenSet.source, calls);
+    await callTools(anonymous.source, calls);
+    expect(withTokenSet.withToken).toEqual([]);
+    expect(withTokenSet.requests).toEqual(anonymous.requests);
+  });
+
+  it('confirms before and after every read that needs the token', async () => {
+    const { source, requests, withToken } = world(PUBLIC, { quotaUsedUp: true });
     await source.tree(REPO, SHA, true);
-    expect(requests).toEqual([`/repos/${REPO}/git/trees/${SHA}`]);
-  });
-
-  it('still checks flags that arrive for free when anonymous', async () => {
-    const { source } = world({ private: true }, { token: null });
-    await expect(source.repository(REPO)).rejects.toThrow(SourceNotPublicError);
-    expect((await source.search('csv', 5)).map((c) => c.name)).toEqual(['synthetic-org/open']);
-  });
-
-  it('asks again after five minutes, and refuses once the repository is no longer public', async () => {
-    let now = 0;
-    const { source, requests, state } = world(PUBLIC, { now: () => now });
+    expect(withToken).toEqual([`/repos/${REPO}`, `/repos/${REPO}/git/trees/${SHA}`, `/repos/${REPO}`]);
+    expect(requests).toHaveLength(4); // plus the one anonymous attempt that showed the quota is used up
     await source.tree(REPO, SHA, true);
-    now = 5 * 60_000 - 1;
+    expect(requests).toHaveLength(7); // confirmed again, and no second anonymous attempt
+  });
+
+  it('stops using the token once the anonymous quota is back', async () => {
+    let now = 1_000_000_000;
+    const { source, withToken, state } = world(PUBLIC, { quotaUsedUp: true, now: () => now });
     await source.tree(REPO, SHA, true);
-    expect(lookups(requests)).toBe(1);
-    state.flags = { private: true, visibility: 'private' };
-    now += 1;
-    await expect(source.tree(REPO, SHA, true)).rejects.toThrow(SourceNotPublicError);
-    expect(lookups(requests)).toBe(2);
+    const used = withToken.length;
+    state.quotaUsedUp = false;
+    now += 3_600_000;
+    await source.tree(REPO, SHA, true);
+    expect(withToken).toHaveLength(used);
   });
 
-  it('a lookup that finds the repository non-public cancels an earlier confirmation', async () => {
-    const { source, state } = world(PUBLIC);
-    await source.repository(REPO);
-    state.flags = { private: true };
-    await expect(source.repository(REPO)).rejects.toThrow(SourceNotPublicError);
-    await expect(source.tree(REPO, SHA, true)).rejects.toThrow(SourceNotPublicError);
+  it.each(reads)('%s: too small a budget is never exceeded and never releases an unconfirmed read', async (_name, read) => {
+    const full = world(PUBLIC, { quotaUsedUp: true });
+    expect(JSON.stringify(await read(full.source, budgetOf(40)))).toContain(CANARY);
+    for (let max = 1; max < full.requests.length; max += 1) {
+      const { source, requests } = world(PUBLIC, { quotaUsedUp: true });
+      const budget = budgetOf(max);
+      const result = await read(source, budget);
+      expect(result).toMatchObject({ status: 'budget_capped' });
+      expect(JSON.stringify(result)).not.toContain(CANARY);
+      expect(requests).toHaveLength(max);
+      expect(budget.snapshot().used.requestsMade).toBe(max);
+      if (max <= 2) expect(content(requests.slice(1))).toEqual([]); // attempt and first lookup only: nothing was read
+    }
   });
 
-  it('does not read anything when the budget ends at the lookup', async () => {
-    const { source, requests } = world(PUBLIC);
-    let left = 1;
-    const onHttpRequest = () => { if (left-- <= 0) throw new Error('budget'); };
-    await expect(source.file(REPO, 'a.ts', SHA, 1_000, { onHttpRequest })).rejects.toThrow('budget');
-    expect(requests).toEqual([`/repos/${REPO}`]);
+  it('works without a token, and still checks the flags that arrive with the metadata', async () => {
+    const open = world(PUBLIC, { token: null });
+    await open.source.tree(REPO, SHA, true);
+    expect(open.requests).toEqual([`/repos/${REPO}/git/trees/${SHA}`]);
+    const odd = new GitHubRestSource({ token: null, version: 'fixture', fetch: async () => Response.json(target({ private: true })) });
+    await expect(odd.repository(REPO)).rejects.toThrow(SourceNotPublicError);
   });
 });

@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Security
-- ARIQ now reads public repositories only. Previously, a token that could read private or internal repositories let them appear in search results and be inspected or read. Repositories that GitHub does not confirm as public are refused, with the same message as repositories that do not exist. With a token, a direct read may take one extra request, counted in the session budget. See `SECURITY.md`.
+- ARIQ now reads public repositories only. Previously, a token that could read private or internal repositories let them appear in search results and be inspected or read. Repositories that GitHub does not confirm as public are refused, with the same message as repositories that do not exist. Repository content is now read without the token until GitHub's anonymous quota runs out; after that, and for code search, extra visibility checks count against the session budget. See `SECURITY.md`.
 - `ariq_search_code` rejects unquoted `repo:`, `org:`, `user:`, and `enterprise:` in the query, which could widen the search beyond the given repository.
 
 ## [0.2.0-alpha.4] - 2026-12-25
