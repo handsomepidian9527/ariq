@@ -112,9 +112,15 @@ async function runSearchCode(
       );
     }
 
+    const hasRepoMismatch = Boolean(res.repoMismatchCount && res.repoMismatchCount > 0);
+    if (hasRepoMismatch) {
+      scope.addGap(
+        `Discarded ${res.repoMismatchCount} code-search match(es) whose repository did not match ${repo} (or its canonical redirect); results are partial.`,
+      );
+    }
     if (res.incomplete) scope.addGap('GitHub timed out: returned code search leads may be incomplete; a missing match is not absence.');
     const status: SourceStatus =
-      res.incomplete ? 'partial' : res.mode === 'tree_path_fallback'
+      res.incomplete || hasRepoMismatch ? 'partial' : res.mode === 'tree_path_fallback'
         ? 'degraded_unauthenticated'
         : res.matches.length === 0
           ? 'empty'

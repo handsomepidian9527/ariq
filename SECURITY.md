@@ -43,7 +43,7 @@ Requests per tool call, with a token set (measured with synthetic data):
 Some calls need more:
 
 - A README or license excerpt in an inspection, or a file over 1 MB: 1 more, or 2 with the quota used up.
-- A file that is not found: 1 more while the quota lasts, to tell a missing file from an unavailable repository.
+- A file that is not found: 3 more while the anonymous quota lasts (confirming visibility, retrying once in case the repository just became public, and confirming visibility after a still-anonymous 404), up to 3–4 follow-up requests if the anonymous quota runs out mid-call and switches to token-backed confirmation/retry, or 0 extra beyond the visibility checks once the quota is already used up.
 - Retries after a short rate limit are counted too.
 
 The first call after the quota runs out also spends one refused attempt, or a few when several run at once. Without a token, only the points in the list above apply.
