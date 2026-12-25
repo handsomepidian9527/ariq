@@ -408,9 +408,11 @@ async function runInspectRepo(
           ...(pendingSubtasks.includes('readme') && readmeMode !== 'none' ? { readmeMode } : {}),
           ...(pendingSubtasks.includes('ciRuns')
             ? { includeCi: true }
-            : input.includeCi !== undefined
+            : !pendingSubtasks.includes('ciRuns') && (input.includeCi === false || ciRuns.status === 'ok' || ciRuns.status === 'empty')
               ? { includeCi: false }
-              : {}),
+              : input.includeCi !== undefined
+                ? { includeCi: input.includeCi }
+                : {}),
           pendingSubtasks,
         };
       }

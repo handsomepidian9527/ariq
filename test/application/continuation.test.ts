@@ -1,7 +1,8 @@
-import * as fs from 'node:fs';
+import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { inspectRepo } from '../../src/application/inspect-repo.ts';
 import { listTree } from '../../src/application/list-tree.ts';
 import { SourceNotPublicError, SourceRateLimitedError, type RepositorySource } from '../../src/application/ports/repository-source.ts';
@@ -84,13 +85,78 @@ function makeSource(overrides: Partial<RepositorySource> = {}): RepositorySource
   };
 }
 
+const FS_SYNC_AND_CB_WRITERS = [
+  'writeFileSync',
+  'writeFile',
+  'appendFileSync',
+  'appendFile',
+  'openSync',
+  'open',
+  'mkdirSync',
+  'mkdir',
+  'createWriteStream',
+  'renameSync',
+  'rename',
+  'rmSync',
+  'rm',
+  'unlinkSync',
+  'unlink',
+  'copyFileSync',
+  'copyFile',
+  'cpSync',
+  'cp',
+] as const;
+
+const FS_PROMISE_WRITERS = [
+  'writeFile',
+  'appendFile',
+  'open',
+  'mkdir',
+  'rename',
+  'rm',
+  'unlink',
+  'copyFile',
+  'cp',
+] as const;
+
+async function withFsWriteMonitor<T>(fn: () => Promise<T>): Promise<T> {
+  const spies: Array<{ name: string; spy: ReturnType<typeof vi.spyOn> }> = [];
+  for (const method of FS_SYNC_AND_CB_WRITERS) {
+    if (typeof fs[method] === 'function') {
+      spies.push({
+        name: `fs.${method}`,
+        spy: vi.spyOn(fs, method).mockImplementation(() => {
+          throw new Error(`Unexpected filesystem write call: fs.${method}`);
+        }),
+      });
+    }
+  }
+  for (const method of FS_PROMISE_WRITERS) {
+    if (typeof fsPromises[method] === 'function') {
+      spies.push({
+        name: `fs/promises.${method}`,
+        spy: vi.spyOn(fsPromises, method).mockImplementation(() => {
+          throw new Error(`Unexpected filesystem write call: fs/promises.${method}`);
+        }),
+      });
+    }
+  }
+  try {
+    const result = await fn();
+    for (const { name, spy } of spies) {
+      expect(spy, `${name} must not be called`).not.toHaveBeenCalled();
+    }
+    return result;
+  } finally {
+    for (const { spy } of spies) {
+      spy.mockRestore();
+    }
+  }
+}
+
 describe('zero-disk-write continuation checkpoints', () => {
   it('supports searchRepos partial interruption & resume without repeating completed queries or leaking privacy-rejected queries', async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ariq-resume-'));
-    dirs.push(tmp);
-    const prevCwd = process.cwd();
-    process.chdir(tmp);
-    try {
+    await withFsWriteMonitor(async () => {
       const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxRequests: 2 });
       const first = await searchRepos(
         { source: makeSource(), budget },
@@ -125,11 +191,7 @@ describe('zero-disk-write continuation checkpoints', () => {
       );
       expect(seen).toEqual(['gamma']);
       expect(resumed.continuation).toBeUndefined();
-      // Zero disk writes verified
-      expect(fs.readdirSync(tmp)).toEqual([]);
-    } finally {
-      process.chdir(prevCwd);
-    }
+    });
   });
 
   it('distinguishes github_rate_limit with retryAfter in searchRepos and repo tools', async () => {
@@ -210,7 +272,7 @@ describe('zero-disk-write continuation checkpoints', () => {
     expect(denied.continuation).toBeUndefined();
   });
 
-  it('guarantees zero filesystem write API imports in continuation domain and resumable application modules', () => {
+  it('guarantees zero filesystem write API imports in continuation domain, resumable modules, and MCP server', () => {
     const repoRoot = path.resolve(import.meta.dirname, '..', '..');
     const modules = [
       'src/domain/continuation.ts',
@@ -219,12 +281,53 @@ describe('zero-disk-write continuation checkpoints', () => {
       'src/application/list-tree.ts',
       'src/application/read-file.ts',
       'src/application/search-code.ts',
+      'src/infrastructure/mcp/server.ts',
     ];
     for (const rel of modules) {
       const code = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
       expect(code, `${rel} must not import node:fs`).not.toMatch(/from\s+['"](?:node:)?fs(?:\/promises)?['"]/);
       expect(code, `${rel} must not call writeFile*`).not.toMatch(/\bwriteFile(?:Sync)?\s*\(/);
     }
+  });
+
+  it('intercepts any attempted absolute-path fs write and confirms all 5 interrupted tools perform zero writes', async () => {
+    // Meta-check: monitor rejects an injected absolute-path write without touching disk.
+    await expect(
+      withFsWriteMonitor(async () => {
+        fs.writeFileSync('/tmp/ariq-should-never-be-written.txt', 'canary');
+      }),
+    ).rejects.toThrow(/Unexpected filesystem write call: fs\.writeFileSync/);
+
+    const rateLimited = makeSource({
+      search: async (_q, _p, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub rate limit reached');
+      },
+      activity: async (_r, _s, _o, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub rate limit reached');
+      },
+      tree: async (_r, _ref, _rec, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub rate limit reached');
+      },
+      file: async (_r, _p, _ref, _max, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub rate limit reached');
+      },
+      searchCode: async (_r, _q, _ref, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub rate limit reached');
+      },
+    });
+    await withFsWriteMonitor(async () => {
+      const budget = () => new BudgetTracker('standard', { ...DEPTH_PRESETS.standard });
+      await searchRepos({ source: rateLimited, budget: budget() }, { queries: ['csv'], sessionId: 'z-1' });
+      await inspectRepo({ source: rateLimited, budget: budget() }, { repo: REPO, ref: SHA, sessionId: 'z-2' });
+      await listTree({ source: rateLimited, budget: budget() }, { repo: REPO, ref: SHA, sessionId: 'z-3' });
+      await readFile({ source: rateLimited, budget: budget() }, { repo: REPO, path: 'src/index.ts', ref: SHA, sessionId: 'z-4' });
+      await searchCode({ source: rateLimited, budget: budget() }, { repo: REPO, query: 'export', ref: SHA, sessionId: 'z-5' });
+    });
   });
 
   it('preserves tool options (perQuery, maxEntries, maxLines, readmeMode, includeCi) and valid deep nextStep', async () => {
