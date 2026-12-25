@@ -138,7 +138,7 @@ export class GitHubRestSource implements RepositorySource {
     // One unreadable entry must not discard the whole page; report the page as partial instead.
     const candidates = data.items.flatMap((item) => {
       try {
-        return [toCandidate(item)];
+        return [{ ...toCandidate(item), ...searchClues(item) }];
       } catch (error) {
         if (error instanceof InvalidRepoNameError) return [];
         throw error;
@@ -551,7 +551,14 @@ function toCandidate(raw: RepoJson): Candidate {
     language: raw.language ?? null,
     ...(raw.default_branch ? { defaultBranch: raw.default_branch } : {}),
     ...(typeof raw.open_issues_count === 'number' ? { openIssuesAndPrs: raw.open_issues_count } : {}),
-    ...(raw.created_at ? { createdAt: raw.created_at } : {}),
+  };
+}
+
+/** Extra metadata for ordering search results. Kept out of `toCandidate` so that inspection output does not grow. */
+function searchClues(raw: RepoJson): Partial<Candidate> {
+  return {
+    // `pushedAt` falls back to the creation date, so without a real push date the two must not be compared.
+    ...(raw.created_at && raw.pushed_at ? { createdAt: raw.created_at } : {}),
     ...(typeof raw.size === 'number' ? { sizeKb: raw.size } : {}),
     ...(raw.fork === true ? { fork: true } : {}),
     ...(raw.is_template === true ? { isTemplate: true } : {}),

@@ -72,6 +72,17 @@ describe('issue 5: low-star discovery with explained demotion', () => {
     expect(result.candidates.map(c => [c.name, c.singleDayHistory])).toEqual([['solo/one-evening', true], ['solo/meter-reader', undefined]]);
   });
 
+  it.each([null, undefined])('does not claim single-day history when the push date is %s', async pushed_at => {
+    const {result} = await run([item('solo/unknown-push', {pushed_at})]);
+    expect(result.candidates[0]).not.toHaveProperty('singleDayHistory');
+  });
+
+  it('leaves the inspected repository as it was, without the search-only fields', async () => {
+    const source = new GitHubRestSource({version: 'test', fetch: (async () => new Response(JSON.stringify(archivedFork), {status: 200})) as typeof fetch});
+    const inspected = await source.repository(parseRepoName('copy/meter-reader'));
+    for (const field of ['createdAt', 'sizeKb', 'fork', 'isTemplate']) expect(inspected).not.toHaveProperty(field);
+  });
+
   it('never demotes for stars alone or for metadata that is missing', () => {
     const bare: Candidate = {
       name: parseRepoName('a/b'), url: 'https://github.com/a/b', description: 'A tool', stars: 0, pushedAt: '2025-01-01T00:00:00Z',
