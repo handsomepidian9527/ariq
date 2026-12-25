@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
 import { listTree } from '../../src/application/list-tree.ts';
-import { SourceNotPublicError } from '../../src/application/ports/repository-source.ts';
+import { SourceNotPublicError, SourceRateLimitedError } from '../../src/application/ports/repository-source.ts';
 import { readFile } from '../../src/application/read-file.ts';
 import { searchCode } from '../../src/application/search-code.ts';
 import { BudgetTracker } from '../../src/domain/budget.ts';
@@ -73,6 +73,10 @@ function world(flags: State, opts: {
     if (pathname === `/repos/${REPO}`) return opts.lookup ? opts.lookup() : Response.json(repo);
     if (pathname === '/search/code') {
       return Response.json({ total_count: 7731, items: [{ path: `${text}.ts`, html_url: text, text_matches: [{ fragment: text }], repository: repo }] });
+    }
+    if (pathname.endsWith('/contents/absent.ts')) return NOT_FOUND();
+    if (pathname.endsWith('/contents/big.ts')) {
+      return new Headers(init?.headers).get('Accept')?.includes('raw') ? new Response(text) : Response.json({ type: 'file', size: 1_500_000, encoding: 'none', content: '' });
     }
     if (/\/commits\//.test(pathname)) return Response.json({ sha: SHA });
     if (/\/commits$/.test(pathname)) return Response.json([{}]);
@@ -196,7 +200,7 @@ describe('public repositories only, through the MCP tools', () => {
 
   it('refuses extra scopes in a code search before any request, but allows the text when quoted', async () => {
     const { source, requests } = world(PUBLIC);
-    const scoped = ['csv repo:other/secret', 'org:other csv', 'csv -user:me', '(enterprise:x csv)', '"a" REPO:other/secret'];
+    const scoped = ['csv repo:other/secret', 'org:other csv', 'csv -user:me', '(enterprise:x csv)', '"a" REPO:other/secret', '"csv"repo:other/secret', 'csv,repo:other/secret', '"csv repo:other/secret'];
     const texts = await callTools(source, scoped.map((query) => ['ariq_search_code', { repo: REPO, query, ref: SHA }]));
     for (const text of texts) expect(text).toContain('covers only the given repository');
     expect(requests).toEqual([]);
@@ -219,7 +223,7 @@ describe('public repositories only, in the GitHub source', () => {
 
   it('covers every method that takes a repository', () => {
     const helpers = ['constructor', 'isAuthenticated', 'authMode', 'search', 'fetchPublicRepository', 'repoRequest', 'releaseIfPublic',
-      'requestWithoutToken', 'treePathFallback', 'request', 'accept', 'send', 'detectRateLimit', 'extractResetDate'];
+      'requestWithoutToken', 'treePathFallback', 'request', 'accept', 'send', 'readLimit', 'detectRateLimit', 'extractResetDate'];
     const listed = Object.getOwnPropertyNames(GitHubRestSource.prototype).filter((name) => !helpers.includes(name));
     expect(listed.sort()).toEqual(methods.map(([name]) => name).sort());
   });
@@ -233,7 +237,7 @@ describe('public repositories only, in the GitHub source', () => {
   it('a read that fails says nothing about a repository that is no longer public', async () => {
     let lookups = 0;
     const source = new GitHubRestSource({ token: 'synthetic-token', version: 'fixture', fetch: async (url, init) => {
-      if (!new Headers(init?.headers).has('Authorization')) return Response.json({}, { status: 429 });
+      if (!new Headers(init?.headers).has('Authorization')) return Response.json({}, { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
       if (new URL(String(url)).pathname !== `/repos/${REPO}`) return Response.json({}, { status: 409 });
       lookups += 1;
       return Response.json(lookups === 1 ? PUBLIC : { private: true });
@@ -330,11 +334,13 @@ describe('token use and request budget', () => {
 
   it.each<[string, number, number]>([
     ['ariq_inspect_repo', 6, 11], ['ariq_list_tree', 2, 5], ['ariq_read_file', 2, 5], ['ariq_search_code', 3, 5],
-    ['ariq_list_tree@sha', 1, 3], ['ariq_read_file@sha', 1, 3], ['ariq_search_code@sha', 3, 3],
+    ['ariq_inspect_repo@sha', 5, 9], ['ariq_list_tree@sha', 1, 3], ['ariq_read_file@sha', 1, 3], ['ariq_search_code@sha', 3, 3],
+    ['ariq_inspect_repo@sha@readme', 6, 11], ['ariq_read_file@sha@big.ts', 2, 5], ['ariq_read_file@sha@absent.ts', 2, 3],
   ])('%s costs what SECURITY.md says: %i, or %i with the quota used up', async (label, left, usedUp) => {
-    const [name, atSha] = label.split('@') as [string, string?];
+    const [name, atSha, extra] = label.split('@') as [string, string?, string?];
     const call: [string, Record<string, unknown>] = [name, {
-      repo: REPO, ...(atSha ? { ref: SHA } : {}), ...(name === 'ariq_read_file' ? { path: 'a.ts' } : {}), ...(name === 'ariq_search_code' ? { query: 'csv' } : {}),
+      repo: REPO, ...(atSha ? { ref: SHA } : {}), ...(name === 'ariq_read_file' ? { path: extra ?? 'a.ts' } : {}), ...(name === 'ariq_search_code' ? { query: 'csv' } : {}),
+      ...(extra === 'readme' ? { readmeMode: 'excerpt' } : {}),
     }];
     const plain = world({ ...PUBLIC, license: { spdx_id: 'MIT' } });
     await callTools(plain.source, [call]);
@@ -355,6 +361,49 @@ describe('token use and request budget', () => {
     now += 3_600_000;
     await source.tree(REPO, SHA, true);
     expect(withToken).toHaveLength(used);
+  });
+
+  it.each([['with a token', 'synthetic-token'], ['without a token', null]])('tells a missing file from an unavailable repository, %s', async (_label, token) => {
+    const read = async (flags: State) => {
+      const { source } = world(flags, { token });
+      return readFile({ source, budget: budgetOf(40) }, { repo: REPO, path: 'absent.ts', ref: SHA });
+    };
+    expect(await read(PUBLIC)).toMatchObject({ status: 'empty', note: 'File not found at this commit.' });
+    const [hidden, missing] = [await read({ private: true, visibility: 'private' }), await read('missing')];
+    expect(hidden).toMatchObject({ status: 'failed', content: null });
+    expect(hidden.gaps.join(' ')).toContain('Repository not available');
+    expect(hidden.gaps).toEqual(missing.gaps);
+    expect(hidden).not.toHaveProperty('note');
+
+    // One request is enough for the read itself, but not for telling the two cases apart.
+    const { source, requests } = world(PUBLIC, { token });
+    const capped = await readFile({ source, budget: budgetOf(1) }, { repo: REPO, path: 'absent.ts', ref: SHA });
+    expect(requests).toHaveLength(1);
+    expect(capped.status).toBe('budget_capped');
+    expect(capped).not.toHaveProperty('note');
+  });
+
+  it.each<[string, ResponseInit, string]>([
+    ['only a message', { status: 403, headers: { 'x-ratelimit-remaining': '41' } }, 'resets at 1970-01-12T13:47:40'],
+    ['retry-after', { status: 403, headers: { 'retry-after': '30' } }, 'resets at 1970-01-12T13:47:10'],
+    ['retry-after and no quota left', { status: 429, headers: { 'retry-after': '30', 'x-ratelimit-remaining': '0' } }, 'resets at 1970-01-12T13:47:10'],
+  ])('a secondary limit with %s is reported as a rate limit and not worked around with the token', async (_label, init, reset) => {
+    const run = async (token: string | null) => {
+      const authorized: boolean[] = [];
+      const source = new GitHubRestSource({ token, version: 'fixture', clock: { now: () => 1_000_000_000, sleep: async () => {} }, fetch: async (_url, request) => {
+        authorized.push(new Headers(request?.headers).has('Authorization'));
+        return Response.json({ message: `You have exceeded a secondary rate limit. ${CANARY}` }, init);
+      } });
+      for (const call of [() => source.repository(REPO), () => source.file(REPO, 'a.ts', SHA, 1_000)]) {
+        const error = await call().then(() => null, (e: Error) => e);
+        expect(error).toBeInstanceOf(SourceRateLimitedError);
+        expect(error!.message).toContain(reset);
+        expect(error!.message).not.toContain(CANARY);
+      }
+      return authorized;
+    };
+    expect(await run('synthetic-token')).toEqual([false, false]);
+    expect(await run(null)).toEqual([false, false]);
   });
 
   it.each(reads)('%s: too small a budget is never exceeded and never releases an unconfirmed read', async (_name, read) => {

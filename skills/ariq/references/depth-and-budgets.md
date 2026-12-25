@@ -10,6 +10,6 @@ All ARIQ modes share the same depth model. A per-call modifier (`quick` / `--qui
 
 When any budget cap is hit, ARIQ returns **partial results plus explicit `gaps`** describing what was skipped or truncated. It never silently omits missing checks.
 
-With a token, ARIQ may spend extra requests confirming that a repository is public: on every code search, and on every read once GitHub's anonymous quota (60 an hour) is used up. They count toward Max Requests, so reads may be capped sooner.
+With a token, ARIQ may spend extra requests confirming that a repository is public: on every code search, and on every read once GitHub's anonymous quota (60 an hour) is used up. With or without a token, a file that is not found costs one more request to check that the repository itself is available. These requests count toward Max Requests, so reads may be capped sooner.
 
 `quick` mode is strictly for candidate shortlists and license clues (`perQuery` defaults to `5`, clamped at `8`, zero deep inspections or file reads) — it must never imply that code, license files, tests, or maintenance were verified.

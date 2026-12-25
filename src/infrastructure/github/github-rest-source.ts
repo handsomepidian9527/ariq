@@ -35,8 +35,8 @@ const JSON_MEDIA = 'application/vnd.github+json';
 const RAW_MEDIA = 'application/vnd.github.raw';
 const MAX_RETRY_WAIT_MS = 5_000;
 const BINARY_SNIFF_BYTES = 4_096;
-/** Pause before trying without the token again when GitHub limits anonymous requests but gives no reset time. */
-const ANONYMOUS_PAUSE_MS = 60_000;
+/** GitHub asks callers to wait at least this long when a limit comes without a time. */
+const DEFAULT_LIMIT_WAIT_MS = 60_000;
 /** Asks GitHub to leave non-public repositories out, so they cannot take up result slots or counts. */
 const PUBLIC_QUALIFIER = 'is:public';
 
@@ -108,7 +108,13 @@ interface CodeSearchJson {
   }>;
 }
 
-type RequestInitOptions = { raw?: boolean; textMatch?: boolean; allow?: number[] } & RequestOptions;
+type RequestInitOptions = {
+  raw?: boolean;
+  textMatch?: boolean;
+  allow?: number[];
+  /** Before a 404 is taken to mean "no such path", check that the repository itself is available. */
+  confirmMissing?: boolean;
+} & RequestOptions;
 
 export class GitHubRestSource implements RepositorySource {
   private readonly token: string | null;
@@ -193,13 +199,14 @@ export class GitHubRestSource implements RepositorySource {
   /** Every request for something inside a repository goes through here. */
   private async repoRequest(name: RepoName, suffix: string, opts: RequestInitOptions = {}): Promise<Response> {
     const path = `/repos/${name}${suffix}`;
-    if (!this.isAuthenticated) return this.request(path, opts);
-    const open = await this.requestWithoutToken(path, opts);
-    if (open) {
-      if (open.ok && opts.signal) this.confirmedInCall.set(opts.signal, name);
-      return open;
+    const open = this.isAuthenticated ? await this.requestWithoutToken(path, opts) : await this.request(path, opts);
+    if (!open) return this.releaseIfPublic(name, opts, () => this.request(path, opts));
+    if (open.ok && opts.signal) this.confirmedInCall.set(opts.signal, name);
+    // Without a token, a missing path and a repository that is missing or not public look the same.
+    if (open.status === 404 && opts.confirmMissing) {
+      await this.fetchPublicRepository(name, { signal: opts.signal, onHttpRequest: opts.onHttpRequest });
     }
-    return this.releaseIfPublic(name, opts, () => this.request(path, opts));
+    return open;
   }
 
   /**
@@ -229,15 +236,20 @@ export class GitHubRestSource implements RepositorySource {
     return response!;
   }
 
-  /** Returns null when there is no token to fall back to anyway, or when the anonymous quota is used up. */
+  /**
+   * Returns null when there is no token to fall back to anyway, or when the anonymous quota is used up.
+   * Any other limit is GitHub asking for a pause, so it is reported and not worked around with the token.
+   */
   private async requestWithoutToken(path: string, opts: RequestInitOptions): Promise<Response | null> {
     if (!this.isAuthenticated || this.clock.now() < this.anonymousPausedUntil) return null;
     const response = await this.send(path, { ...opts, withoutToken: true });
-    const limited = this.detectRateLimit(response);
-    if (limited || response.headers.get('x-ratelimit-remaining') === '0') {
-      this.anonymousPausedUntil = this.extractResetDate(response)?.getTime() ?? this.clock.now() + ANONYMOUS_PAUSE_MS;
+    const limit = await this.readLimit(response);
+    if (response.headers.get('x-ratelimit-remaining') === '0' && response.headers.get('retry-after') === null) {
+      this.anonymousPausedUntil = this.extractResetDate(response)?.getTime() ?? this.clock.now() + DEFAULT_LIMIT_WAIT_MS;
+      if (limit) return null;
     }
-    return limited ? null : this.accept(response, path, opts);
+    if (limit) throw rateLimitError(limit.resetAt);
+    return this.accept(response, path, opts);
   }
 
   async resolveCommitSha(name: RepoName, ref: string, opts?: RequestOptions): Promise<string> {
@@ -378,6 +390,7 @@ export class GitHubRestSource implements RepositorySource {
     const metaRes = await this.repoRequest(name, `/contents/${encodedPath}?${params.toString()}`, {
       ...opts,
       allow: [404],
+      confirmMissing: true,
     });
     if (metaRes.status === 404) {
       return { kind: 'missing' };
@@ -539,20 +552,15 @@ export class GitHubRestSource implements RepositorySource {
     opts: RequestInitOptions = {},
   ): Promise<Response> {
     let response = await this.send(path, opts);
-    if (this.detectRateLimit(response)) {
-      const resetAt = this.extractResetDate(response);
-      const waitMs = resetAt ? Math.max(0, resetAt.getTime() - this.clock.now()) : MAX_RETRY_WAIT_MS + 1;
+    let limit = await this.readLimit(response);
+    if (limit) {
+      const waitMs = limit.resetAt ? Math.max(0, limit.resetAt.getTime() - this.clock.now()) : MAX_RETRY_WAIT_MS + 1;
       if (waitMs <= MAX_RETRY_WAIT_MS) {
         await this.clock.sleep(waitMs);
         response = await this.send(path, opts);
+        limit = await this.readLimit(response);
       }
-      if (this.detectRateLimit(response)) {
-        const finalReset = this.extractResetDate(response);
-        throw new SourceRateLimitedError(
-          finalReset,
-          `GitHub rate limit reached${finalReset ? `; resets at ${finalReset.toISOString()}` : ''}`,
-        );
-      }
+      if (limit) throw rateLimitError(limit.resetAt);
     }
 
     return this.accept(response, path, opts);
@@ -605,6 +613,15 @@ export class GitHubRestSource implements RepositorySource {
     });
   }
 
+  private async readLimit(response: Response): Promise<{ resetAt: Date | null } | null> {
+    if (this.detectRateLimit(response)) return { resetAt: this.extractResetDate(response) };
+    // A secondary limit can come as a plain 403 that only its message tells apart. The message is never passed on.
+    if (response.status === 403 && /secondary rate limit/i.test(await response.clone().text().catch(() => ''))) {
+      return { resetAt: new Date(this.clock.now() + DEFAULT_LIMIT_WAIT_MS) };
+    }
+    return null;
+  }
+
   private detectRateLimit(response: Response): boolean {
     if (response.status !== 403 && response.status !== 429) {
       return false;
@@ -633,6 +650,10 @@ export class GitHubRestSource implements RepositorySource {
     }
     return null;
   }
+}
+
+function rateLimitError(resetAt: Date | null): SourceRateLimitedError {
+  return new SourceRateLimitedError(resetAt, `GitHub rate limit reached${resetAt ? `; resets at ${resetAt.toISOString()}` : ''}`);
 }
 
 /** Parser errors quote the response body, so they are replaced before they can reach a caller. */
