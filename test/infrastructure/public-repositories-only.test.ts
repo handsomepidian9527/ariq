@@ -223,7 +223,7 @@ describe('public repositories only, in the GitHub source', () => {
 
   it('covers every method that takes a repository', () => {
     const helpers = ['constructor', 'isAuthenticated', 'authMode', 'search', 'fetchPublicRepository', 'repoRequest', 'releaseIfPublic',
-      'requestWithoutToken', 'treePathFallback', 'request', 'accept', 'send', 'readLimit', 'detectRateLimit', 'extractResetDate'];
+      'requestWithoutToken', 'treePathFallback', 'request', 'accept', 'send', 'readLimit', 'extractResetDate'];
     const listed = Object.getOwnPropertyNames(GitHubRestSource.prototype).filter((name) => !helpers.includes(name));
     expect(listed.sort()).toEqual(methods.map(([name]) => name).sort());
   });
@@ -384,15 +384,17 @@ describe('token use and request budget', () => {
   });
 
   it.each<[string, ResponseInit, string]>([
-    ['only a message', { status: 403, headers: { 'x-ratelimit-remaining': '41' } }, 'resets at 1970-01-12T13:47:40'],
+    ['only a message', { status: 403, headers: { 'x-ratelimit-remaining': '41', 'x-ratelimit-reset': '1000090' } }, 'resets at 1970-01-12T13:47:40'],
+    ['a message and no quota left', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }, 'resets at 1970-01-12T13:47:40'],
+    ['a message, no quota left and a reset time', { status: 429, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1000090' } }, 'resets at 1970-01-12T13:48:10'],
     ['retry-after', { status: 403, headers: { 'retry-after': '30' } }, 'resets at 1970-01-12T13:47:10'],
     ['retry-after and no quota left', { status: 429, headers: { 'retry-after': '30', 'x-ratelimit-remaining': '0' } }, 'resets at 1970-01-12T13:47:10'],
-  ])('a secondary limit with %s is reported as a rate limit and not worked around with the token', async (_label, init, reset) => {
+  ])('a secondary limit with %s is reported as a rate limit and not worked around with the token', async (label, init, reset) => {
     const run = async (token: string | null) => {
       const authorized: boolean[] = [];
       const source = new GitHubRestSource({ token, version: 'fixture', clock: { now: () => 1_000_000_000, sleep: async () => {} }, fetch: async (_url, request) => {
         authorized.push(new Headers(request?.headers).has('Authorization'));
-        return Response.json({ message: `You have exceeded a secondary rate limit. ${CANARY}` }, init);
+        return Response.json({ message: `${label.includes('message') ? 'You have exceeded a secondary rate limit.' : 'Slow down.'} ${CANARY}` }, init);
       } });
       for (const call of [() => source.repository(REPO), () => source.file(REPO, 'a.ts', SHA, 1_000)]) {
         const error = await call().then(() => null, (e: Error) => e);
@@ -404,6 +406,17 @@ describe('token use and request budget', () => {
     };
     expect(await run('synthetic-token')).toEqual([false, false]);
     expect(await run(null)).toEqual([false, false]);
+  });
+
+  it.each([{ 'retry-after': '30' }, { 'x-ratelimit-remaining': '0' }, {}])('a code search limit (%j) is reported and does not fall back to listing files', async (headers) => {
+    const source = new GitHubRestSource({ token: 'synthetic-token', version: 'fixture', fetch: async (url) => (
+      String(url).includes('/search/code')
+        ? Response.json({ message: `You have exceeded a secondary rate limit. ${CANARY}` }, { status: 403, headers: headers as Record<string, string> })
+        : Response.json({ name: 'tool', full_name: REPO, ...PUBLIC })
+    ) });
+    const error = await source.searchCode(REPO, 'csv', SHA).then(() => null, (e: Error) => e);
+    expect(error).toBeInstanceOf(SourceRateLimitedError);
+    expect(error!.message).not.toContain(CANARY);
   });
 
   it.each(reads)('%s: too small a budget is never exceeded and never releases an unconfirmed read', async (_name, read) => {
