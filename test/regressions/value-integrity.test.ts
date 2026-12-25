@@ -8,7 +8,7 @@ import { listTree } from '../../src/application/list-tree.ts';
 import { searchCode } from '../../src/application/search-code.ts';
 import { inspectRepo } from '../../src/application/inspect-repo.ts';
 const pin='d'.repeat(40), repo='demo/offline';
-const meta={full_name:repo,html_url:'https://github.com/'+repo,created_at:'2025-01-01',pushed_at:'2025-01-01',license:{spdx_id:'MIT'},archived:false,stargazers_count:0};
+const meta={full_name:repo,html_url:'https://github.com/'+repo,created_at:'2025-01-01',pushed_at:'2025-01-01',license:{spdx_id:'MIT'},archived:false,stargazers_count:0,private:false,visibility:'public'};
 function fixture(fn:(url:URL)=>Response,max=40,auth=false) {
   const requests:string[]=[];
   const deps={source:new GitHubRestSource({token:auth?'test-only':null,version:'fixture',fetch:async input=>{
@@ -18,8 +18,8 @@ function fixture(fn:(url:URL)=>Response,max=40,auth=false) {
 }
 describe('discovery is not verification',()=>{
   it.each([0,1])('never pins indexed positive or negative evidence (n=%i)',async(n)=>{
-    const items=Array.from({length:n},()=>({path:'new.ts',html_url:'https://github.com/demo/offline/blob/main/new.ts'}));
-    const {deps}=fixture(()=>Response.json({items,total_count:items.length}),40,true);
+    const items=Array.from({length:n},()=>({path:'new.ts',html_url:'https://github.com/demo/offline/blob/main/new.ts',repository:{full_name:repo,private:false}}));
+    const {deps}=fixture(url=>Response.json(url.pathname==='/repos/'+repo?meta:{items,total_count:items.length}),40,true);
     const res=await searchCode(deps,{repo,ref:pin,query:'format'});
     expect(res.pinnedCommitSha).toBeNull();expect(res.verificationRef).toBe(pin);expect(res.evidenceScope).toBe('default_branch_index');
   });

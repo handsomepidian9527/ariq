@@ -5,12 +5,42 @@
 ARIQ is a **read-only** local MCP server designed to minimize risk when researching public repositories:
 
 - **Strict outbound allowlist:** API requests are restricted to `https://api.github.com` (HTTPS only, port 443 only, no URL credentials, blocks localhost/loopback/RFC1918/link-local hosts).
+- **Public repositories only, fail closed:** ARIQ returns nothing from a private or internal repository, even when your token can read it. See [Public repositories only](#public-repositories-only).
 - **Query privacy filter:** Rejects outbound search queries containing local filesystem paths, emails, private IPs, secret token patterns (`ghp_`, `github_pat_`, `sk-`, `AIza`, `AKIA`, `Bearer`, PEM blocks), or long multi-line chat transcripts.
 - **Untrusted external data:** READMEs and source files read from GitHub are wrapped in explicit `<<<UNTRUSTED_EXTERNAL_DATA ...>>>` delimiters and scanned for common prompt-injection patterns.
 - **Token hygiene:** Tokens are optional (unauthenticated mode works by default) and are never echoed in error messages.
 - **Proxy & environment hygiene:** Outbound API requests remain strictly restricted to `https://api.github.com` even behind a proxy, and raw fetch errors never echo request headers, tokens, or proxy URLs. Prefer forwarding `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (and `NODE_USE_ENV_PROXY` where applicable) from your shell environment — **never log or commit proxy credentials (`http://user:pass@...`) or sensitive endpoints** into config files, issues, or reports.
 - **Zero disk writes & zero code execution:** ARIQ never clones repositories, executes candidate code, modifies user projects, or persists logs/caches by default.
 - **Bounded memory & requests:** Oversized files (>2 MB) are rejected before downloading raw bodies; streaming byte caps and session request/time budgets prevent runaway consumption.
+
+## Public Repositories Only
+
+The policy is enforced where GitHub responses enter ARIQ, so it covers repository search, code search, inspection, README and license reads, file reads, tree listings, activity, CI runs, and the experimental `ariq_discover`. There is no setting that turns it off.
+
+- **What counts as public:** GitHub must return `private: false`, and `visibility` must be `public` or absent. Private, internal, missing, unknown, or contradictory values are refused.
+- **Repository search:** `is:public` is added to every query, and each result is checked again. A non-public result is dropped without a count or notice. Results with missing or unrecognised flags are also dropped, but the search is reported as `partial` rather than empty.
+- **Inside a repository:** Metadata, commits, trees, files, READMEs, releases, and CI runs are requested **without your token** first. GitHub serves anonymous callers public repositories only, so GitHub itself decides at the moment of the read.
+- **When the token is used:** GitHub allows 60 anonymous requests an hour per IP address. Once they are used up, ARIQ falls back to the token until the quota resets. It then confirms the repository before the read and again after it, and releases the content only if the second check passes.
+- **No reuse between calls:** A confirmation is never carried from one tool call to the next.
+- **Code search:** GitHub requires the token here. The repository is confirmed before and after the search, and every match is checked. Unquoted `repo:`, `org:`, `user:`, and `enterprise:` in the query are rejected because they would widen the search to other repositories.
+- **Errors:** Missing, private, internal, and unconfirmed repositories all give the same message, so an error does not reveal that a repository exists. The name you passed in is still echoed back.
+- **Cost:** Every lookup counts against the session request budget and appears in `requestsMade`. If the budget runs out before the second check, the content is discarded.
+
+| With a token | Extra requests |
+|---|---|
+| Repository search | 0 |
+| Inspection, file read, tree listing, while the anonymous quota lasts | 0 |
+| The first of these after the quota runs out | 1 refused attempt, or a few when several run at once |
+| The same after the quota has run out | 1 after each read, plus 1 before the first read of a call unless it is an inspection |
+| Code search | 1 after the search, plus 1 before it when `ref` is a full commit SHA |
+
+**Known limits:**
+
+- **What cannot be ruled out:** ARIQ relies on GitHub's own answer. A repository can become private just after GitHub served the content or passed the last check, and that content is still returned. ARIQ also cannot detect GitHub answering from data that is briefly out of date, including in its search index, or a repository that turned private and public again between the two checks.
+- Repository names and queries you send still reach GitHub, as with any lookup.
+- The policy covers ARIQ's own tools. It does not restrict what your AI host can read with other tools.
+
+A token that can only read public repositories is still the safer choice. `ARIQ_ANONYMOUS=1` uses no token at all.
 
 ## Reporting a Vulnerability
 

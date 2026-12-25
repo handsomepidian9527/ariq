@@ -8,8 +8,8 @@ import { GitHubRestSource } from '../../src/infrastructure/github/github-rest-so
 function arrange() {
   const requests:string[]=[];
   const source=new GitHubRestSource({version:'fixture',fetch:async(url)=>{
-    const q=new URL(String(url)).searchParams.get('q')!;requests.push(q);
-    const item={full_name:'sample/one',description:'A research lead',html_url:'https://github.com/sample/one',stargazers_count:1,created_at:'2020-01-01',pushed_at:'2020-01-02',topics:['example']};
+    const q=new URL(String(url)).searchParams.get('q')!.replace(/ is:public$/,'');requests.push(q);
+    const item={full_name:'sample/one',description:'A research lead',html_url:'https://github.com/sample/one',stargazers_count:1,private:false,visibility:'public',created_at:'2020-01-01',pushed_at:'2020-01-02',topics:['example']};
     return Response.json({incomplete_results:q.startsWith('partial'),items:q.endsWith('hits')?[item]:[]});
   }});
   return {source,requests};

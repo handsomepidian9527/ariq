@@ -10,7 +10,8 @@ import {GitHubRestSource} from '../../src/infrastructure/github/github-rest-sour
 const item = (full_name: string, extra: Record<string, unknown> = {}) => ({
   full_name, html_url: `https://github.com/${full_name}`, description: 'Reads water meters from a camera', stargazers_count: 0,
   created_at: '2025-01-01T00:00:00Z', pushed_at: '2025-06-01T00:00:00Z', license: {spdx_id: 'MIT'}, topics: [], archived: false,
-  language: 'Python', default_branch: 'main', open_issues_count: 0, size: 120, fork: false, is_template: false, ...extra,
+  language: 'Python', default_branch: 'main', open_issues_count: 0, size: 120, fork: false, is_template: false,
+  private: false, visibility: 'public', ...extra,
 });
 const useful = item('solo/meter-reader', {stargazers_count: 2});
 const newTool = item('solo/one-evening', {stargazers_count: 1, created_at: '2025-06-01T00:00:00Z', pushed_at: '2025-06-01T09:00:00Z', license: null});
@@ -24,7 +25,7 @@ const shell = item('someone/untitled', {description: null, size: 3});
 
 const run = async (items: unknown[], limits = {}) => {
   let requests = 0;
-  const source = new GitHubRestSource({version: 'test', fetch: (async () => { requests += 1; return new Response(JSON.stringify({items}), {status: 200}); }) as typeof fetch});
+  const source = new GitHubRestSource({version: 'test', token: 'synthetic-token', fetch: (async () => { requests += 1; return new Response(JSON.stringify({items}), {status: 200}); }) as typeof fetch});
   const budget = new BudgetTracker('standard', {...DEPTH_PRESETS.standard, ...limits});
   return {result: await searchRepos({source, budget}, {queries: ['water meter']}), requests};
 };
@@ -65,6 +66,45 @@ describe('issue 5: low-star discovery with explained demotion', () => {
     expect(result.candidateStats.demotedNotReturned?.map(d => d.name)).toEqual(shells.slice(0, listed).map(s => s.full_name));
     expect(result.candidateStats.demotedCount).toBe(cut);
     expect(result.gaps.join(' ')).toContain('demotedNotReturned (lists at most 8)');
+  });
+
+  // Synthetic items only. Each would be demoted, and listed when the cap cuts it, if it were public.
+  const secret = 'canary-7731';
+  const demotable = [
+    item(`${secret}/shell`, {description: null, size: 0}),
+    item(`${secret}/fork`, {description: secret, fork: true, archived: true}),
+    item(`${secret}/template`, {description: null, is_template: true, stargazers_count: 7}),
+    item(`${secret}/one-day`, {description: secret, pushed_at: '2025-01-01T01:00:00Z'}),
+  ];
+  const publicItems = [shell, archivedFork, emptyTemplate, zeroSize, useful, newTool];
+  const withoutTimes = (value: unknown) => JSON.stringify(value).replace(/"(elapsedMs|activeResearchMs|sessionAgeMs)":\d+/g, '');
+
+  it.each([
+    ['private', {private: true, visibility: 'private'}],
+    ['internal', {private: true, visibility: 'internal'}],
+    ['contradictory', {private: false, visibility: 'private'}],
+  ])('%s repositories leave no trace in the order, counts, demotion list, or gaps', async (_label, flags) => {
+    const hidden = demotable.map(d => ({...d, ...flags}));
+    for (const maxCandidates of [1, 2, 15]) {
+      const clean = await run(publicItems, {maxCandidates});
+      const mixed = await run([...hidden, ...publicItems, ...hidden], {maxCandidates});
+      expect(withoutTimes(mixed.result)).toBe(withoutTimes(clean.result));
+    }
+    const only = await run(hidden, {maxCandidates: 1}), none = await run([], {maxCandidates: 1});
+    expect(withoutTimes(only.result)).toBe(withoutTimes(none.result));
+  });
+
+  it('repositories without visibility flags are left out of the demotion list and only make the search partial', async () => {
+    const unknown = demotable.map(({private: _p, visibility: _v, ...rest}) => rest);
+    const {result} = await run([...unknown, ...publicItems], {maxCandidates: 1});
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(result.candidateStats).toEqual((await run(publicItems, {maxCandidates: 1})).result.candidateStats);
+    expect(result.queryOutcomes[0]?.status).toBe('partial');
+  });
+
+  it('control: the same repositories are listed when public', async () => {
+    const {result} = await run([...demotable, ...publicItems], {maxCandidates: 1});
+    expect(result.candidateStats.demotedNotReturned?.map(d => d.name)).toEqual(expect.arrayContaining([`${secret}/shell`, `${secret}/fork`, `${secret}/template`]));
   });
 
   it('shows single-day history without changing the order', async () => {

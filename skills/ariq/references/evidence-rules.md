@@ -27,8 +27,18 @@ Every factual claim in an ARIQ report must carry:
 - Do **not** discard low-star repositories solely because of star count.
 - `ariq_search_repos` sorts a candidate last only for a reason named in `demotedFor` (`empty_shell`, `zero_size`, `archived_fork`, `undescribed_template`). These are metadata clues, not verdicts: a small, new, or badly described tool can trigger one. If the name or topic fits, inspect it anyway. Demoted candidates cut by the cap are listed in `candidateStats.demotedNotReturned`, at most 8 of them; `demotedCount` counts all, including those returned. If more were cut than listed, say the list is incomplete and use a narrower query to see the rest. `singleDayHistory` is shown for information and changes nothing.
 - Do **not** claim "nobody has built this." When empty, list the exact sources checked and queries run.
+- `Repository not available` means not found **or** not confirmed public. Report it as unavailable; do not guess which, and do not fetch the repository another way unless the user asks.
 - Always distinguish: `empty` vs `rate_limited` vs `failed` vs `not_configured` vs `degraded_unauthenticated` vs `privacy_rejected` vs `budget_capped`.
 - Always distinguish **User-confirmed requirements**, **Research findings**, **AI recommendations**, and **Unverified assumptions**. Never promote AI-proposed performance targets, specs, or timelines into user-confirmed requirements or acceptance criteria.
+
+## Recalled Memory & Past Preferences
+
+For hosts that carry memory, profiles, or notes across conversations. ARIQ keeps no memory of its own and cannot see the host's.
+
+- `confirmed_now` is only for what the user said **in this conversation**. Anything recalled is `past_preference`; anything you deduced is `model_inference`. Confidence or repetition does not promote it. When unsure where it came from, use `past_preference`.
+- A recalled preference may order what you look at first or suggest a question. It must not remove a candidate, narrow a query without saying so, or fill in a requirement. If the current request conflicts with it, the current request wins.
+- A recalled opinion about a tool ("slow", "unmaintained") may be out of date. Check a current source before repeating it; until then it is an unverified assumption.
+- If a recalled preference changed the shortlist or its order, say so in one line and name the option it moved down, so the user can overrule it.
 
 ## Read Receipt (`outputMode: "receipt"`) Policy
 
