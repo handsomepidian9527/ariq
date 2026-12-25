@@ -1,0 +1,26 @@
+28523afabba50552d5471306125711ec8ec64dc9442e8cce9cdd02318d6af3e5  PREREGISTRATION.md
+Thu Dec 24 18:42:44 UTC 2026
+f14a25df5c7e1e508beadc24e66fe9b8f8d86e58c981532999660221b701ac05  ../../../work/dev-answers.json
+bce52c641da19033940b54e1e4f2e7c7f973c4382bc38e906754363c2708aead  ../../../work/dev-questions.json
+c0bf63f65ab4df3656a7dc17bfc2daf0a64f08508337b2ec8ad27e97416bd5ca  ../../../work/holdout-answers.json
+44825d43abe2558358fbb2668d2cc3ceb06708c0da0fc20fd58dca52826a5a47  ../../../work/holdout-questions.json
+c3ec55de7b1acaccc8b05f9402c49dc79ce4f155f8f1c72cd83fa09a8d62660e  sample.mjs
+fa473d6c1a906dcdbc41db2310f2743f4ec843756f7e55bf9dc9ad9c045a3e97  ../../../work/dev-queries.json
+Thu Dec 24 18:46:41 UTC 2026
+cc02942aeb2306449edb9947da52b2f7f1390e3e48d2186c50b95115f718b585  run.mjs
+98a4b8a65d6f522df06861f9468a8daeaaf568c430694ba16add9648740f112d  plan.mjs
+f2c3882a28bd0905e4f1e85193ca98cbb5fd9f4279f25774118e5fe1bb7f0ef6  ../../../work/holdout-queries.json
+Thu Dec 24 18:47:38 UTC 2026
+0b5140ec46e39a7b5d16e82d8fe045852a2ebf601992f28df98f265d5cc17c08  score.mjs
+763092bf3d7fd6b39e1a37f2f12c4e5712cc84af16712f2e96b21f0fdfd04bb9  score.mjs
+Thu Dec 24 19:51:44 UTC 2026
+30524063d1329b53a29c12be0db0bdcf50a89938595df28e5ae36dc82fd29420  ../../../work/dev-results.json
+Thu Dec 24 19:52:34 UTC 2026
+abb1e691d811aa65ee10dcd0e86a7830397d158b9319ba74fa61ae30f1f49548  ADDENDUM.md
+8c53430867a4a6150d5733b3da73d93ad1bca73a6344fe473e8e65bfaba18ceb  run.mjs
+490168f3292dfaad95ca16cb8f46df4af42ba36618d7501854e31a331a99c1da  score.mjs
+Thu Dec 24 20:11:42 UTC 2026
+# with arm R
+4c8cba19df48d987e88ef3ced810c726209f78f0d39dedb36cd9423aeaa2d916  ../../../work/dev-results.json
+Thu Dec 24 20:50:12 UTC 2026
+6e0557a89806e61f2d19aa390d3a60e1f7772982b88a6f803a1538ec05a265f5  ../../../work/holdout-results.json

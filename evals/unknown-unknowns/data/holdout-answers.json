@@ -1,0 +1,302 @@
+[
+ {
+  "task": "H01",
+  "answerId": 22926,
+  "repo": "jhy/jsoup",
+  "linkedAs": "jhy/jsoup"
+ },
+ {
+  "task": "H02",
+  "answerId": 66844,
+  "repo": "rob--w/dont-track-me-google",
+  "linkedAs": "rob--w/dont-track-me-google"
+ },
+ {
+  "task": "H03",
+  "answerId": 74918,
+  "repo": "giowck/symphytum",
+  "linkedAs": "giowck/symphytum"
+ },
+ {
+  "task": "H04",
+  "answerId": 26409,
+  "repo": "douane/douane",
+  "linkedAs": "douane/douane"
+ },
+ {
+  "task": "H05",
+  "answerId": 25903,
+  "repo": "apache/airflow",
+  "linkedAs": "airbnb/airflow"
+ },
+ {
+  "task": "H06",
+  "answerId": 81815,
+  "repo": "datadog/gostackparse",
+  "linkedAs": "datadog/gostackparse"
+ },
+ {
+  "task": "H07",
+  "answerId": 27235,
+  "repo": "apollia/multifiles-apmod.el",
+  "linkedAs": "apollia/multifiles-apmod.el"
+ },
+ {
+  "task": "H08",
+  "answerId": 93583,
+  "repo": "devnen/chatterbox-tts-server",
+  "linkedAs": "devnen/chatterbox-tts-server"
+ },
+ {
+  "task": "H09",
+  "answerId": 9719,
+  "repo": "daviddrysdale/python-phonenumbers",
+  "linkedAs": "daviddrysdale/python-phonenumbers"
+ },
+ {
+  "task": "H10",
+  "answerId": 23313,
+  "repo": "admob-google/admob-cordova",
+  "linkedAs": "admob-google/admob-cordova"
+ },
+ {
+  "task": "H11",
+  "answerId": 45167,
+  "repo": "ocrmypdf/ocrmypdf",
+  "linkedAs": "jbarlow83/ocrmypdf"
+ },
+ {
+  "task": "H12",
+  "answerId": 75117,
+  "repo": "catxfish/obs-virtual-cam",
+  "linkedAs": "catxfish/obs-virtual-cam"
+ },
+ {
+  "task": "H13",
+  "answerId": 9900,
+  "repo": "fjolnir/afloat",
+  "linkedAs": "fjolnir/afloat"
+ },
+ {
+  "task": "H14",
+  "answerId": 27554,
+  "repo": "jbittel/httpry",
+  "linkedAs": "jbittel/httpry"
+ },
+ {
+  "task": "H15",
+  "answerId": 54546,
+  "repo": "cristiklein/cpprestconfig",
+  "linkedAs": "cristiklein/cpprestconfig"
+ },
+ {
+  "task": "H16",
+  "answerId": 43320,
+  "repo": "alexceleste/ybc",
+  "linkedAs": "leushenko/ybc"
+ },
+ {
+  "task": "H17",
+  "answerId": 40425,
+  "repo": "felixpetriconi/allocatorbuilder",
+  "linkedAs": "felixpetriconi/allocatorbuilder"
+ },
+ {
+  "task": "H18",
+  "answerId": 77915,
+  "repo": "thekikgen/usbmidiklik4x4",
+  "linkedAs": "thekikgen/usbmidiklik4x4"
+ },
+ {
+  "task": "H19",
+  "answerId": 64937,
+  "repo": "giowck/symphytum",
+  "linkedAs": "giowck/symphytum"
+ },
+ {
+  "task": "H20",
+  "answerId": 75086,
+  "repo": "veyon/veyon",
+  "linkedAs": "veyon/veyon"
+ },
+ {
+  "task": "H21",
+  "answerId": 72527,
+  "repo": "thefuzzyfish/netstatus",
+  "linkedAs": "thefuzzyfish/netstatus"
+ },
+ {
+  "task": "H22",
+  "answerId": 21576,
+  "repo": "bittercoder/datadoglog4netappender",
+  "linkedAs": "bittercoder/datadoglog4netappender"
+ },
+ {
+  "task": "H23",
+  "answerId": 58160,
+  "repo": "ma-pe/react-native-opencv",
+  "linkedAs": "ma-pe/react-native-opencv"
+ },
+ {
+  "task": "H24",
+  "answerId": 71036,
+  "repo": "hashicorp/nomad",
+  "linkedAs": "hashicorp/nomad"
+ },
+ {
+  "task": "H25",
+  "answerId": 77663,
+  "repo": "seedvault-app/seedvault",
+  "linkedAs": "seedvault-app/seedvault"
+ },
+ {
+  "task": "H26",
+  "answerId": 23281,
+  "repo": "t3chguy/roundcube-sql-global-address-books",
+  "linkedAs": "t3chguy/roundcube-sql-global-address-books"
+ },
+ {
+  "task": "H27",
+  "answerId": 34005,
+  "repo": "javadocmd/simplelatlng",
+  "linkedAs": "javadocmd/simplelatlng"
+ },
+ {
+  "task": "H28",
+  "answerId": 30654,
+  "repo": "raonifn/junit-casperjs",
+  "linkedAs": "raonifn/junit-casperjs"
+ },
+ {
+  "task": "H29",
+  "answerId": 39981,
+  "repo": "textbrowser/biblioteq",
+  "linkedAs": "textbrowser/biblioteq"
+ },
+ {
+  "task": "H30",
+  "answerId": 6905,
+  "repo": "cmars/sks-keyserver",
+  "linkedAs": "cmars/sks-keyserver"
+ },
+ {
+  "task": "H31",
+  "answerId": 74814,
+  "repo": "valyala/fasthttp",
+  "linkedAs": "valyala/fasthttp"
+ },
+ {
+  "task": "H32",
+  "answerId": 76057,
+  "repo": "adrianlopezroche/fdupes",
+  "linkedAs": "adrianlopezroche/fdupes"
+ },
+ {
+  "task": "H33",
+  "answerId": 74978,
+  "repo": "echarlie/rawdog-py3",
+  "linkedAs": "echarlie/rawdog-py3"
+ },
+ {
+  "task": "H34",
+  "answerId": 70881,
+  "repo": "ruffle-rs/ruffle",
+  "linkedAs": "ruffle-rs/ruffle"
+ },
+ {
+  "task": "H35",
+  "answerId": 7137,
+  "repo": "josdejong/mathjs",
+  "linkedAs": "josdejong/mathjs"
+ },
+ {
+  "task": "H36",
+  "answerId": 45122,
+  "repo": "duncs/clusterssh",
+  "linkedAs": "duncs/clusterssh"
+ },
+ {
+  "task": "H37",
+  "answerId": 93319,
+  "repo": "jsvine/waybackpack",
+  "linkedAs": "jsvine/waybackpack"
+ },
+ {
+  "task": "H38",
+  "answerId": 75373,
+  "repo": "d3/d3-zoom",
+  "linkedAs": "d3/d3-zoom"
+ },
+ {
+  "task": "H39",
+  "answerId": 78055,
+  "repo": "devopvoid/webrtc-java",
+  "linkedAs": "devopvoid/webrtc-java"
+ },
+ {
+  "task": "H40",
+  "answerId": 43616,
+  "repo": "05dirnbe/nefi",
+  "linkedAs": "05dirnbe/nefi"
+ },
+ {
+  "task": "H41",
+  "answerId": 78948,
+  "repo": "ermig1979/antidupl",
+  "linkedAs": "ermig1979/antidupl"
+ },
+ {
+  "task": "H42",
+  "answerId": 26614,
+  "repo": "matgoebl/send2url",
+  "linkedAs": "matgoebl/send2url"
+ },
+ {
+  "task": "H43",
+  "answerId": 27875,
+  "repo": "pfn/passifox",
+  "linkedAs": "pfn/passifox"
+ },
+ {
+  "task": "H44",
+  "answerId": 27613,
+  "repo": "klaussilveira/gitlist",
+  "linkedAs": "klaussilveira/gitlist"
+ },
+ {
+  "task": "H45",
+  "answerId": 10022,
+  "repo": "remy/inliner",
+  "linkedAs": "remy/inliner"
+ },
+ {
+  "task": "H46",
+  "answerId": 28196,
+  "repo": "themighty1/lpfw",
+  "linkedAs": "themighty1/lpfw"
+ },
+ {
+  "task": "H47",
+  "answerId": 77036,
+  "repo": "bogkonstantin/android_income_sms_gateway_webhook",
+  "linkedAs": "bogkonstantin/android_income_sms_gateway_webhook"
+ },
+ {
+  "task": "H48",
+  "answerId": 93516,
+  "repo": "nicolas-raoul/offline-rag-android",
+  "linkedAs": "nicolas-raoul/offline-rag-android"
+ },
+ {
+  "task": "H49",
+  "answerId": 62973,
+  "repo": "komeilkma/vvvebjs",
+  "linkedAs": "komeilkma/vvvebjs"
+ },
+ {
+  "task": "H50",
+  "answerId": 43665,
+  "repo": "arakis/gcaliper",
+  "linkedAs": "arakis/gcaliper"
+ }
+]

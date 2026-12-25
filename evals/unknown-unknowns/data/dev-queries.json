@@ -1,0 +1,1252 @@
+[
+ {
+  "task": "D01",
+  "arms": {
+   "K": [
+    "remove marks pen",
+    "marks pen scanned",
+    "remove marks"
+   ],
+   "A": [
+    "remove pen marks scanned book",
+    "clean scanned document",
+    "remove handwriting from scan"
+   ],
+   "B": [
+    "scan post-processing",
+    "document image binarization",
+    "ocr layout pdf"
+   ],
+   "M": [
+    "remove pen marks scanned book",
+    "clean scanned document",
+    "scan post-processing"
+   ]
+  }
+ },
+ {
+  "task": "D02",
+  "arms": {
+   "K": [
+    "technology build resume",
+    "build resume builder",
+    "technology build"
+   ],
+   "A": [
+    "resume builder",
+    "resume builder pdf",
+    "html to pdf resume"
+   ],
+   "B": [
+    "json resume",
+    "document template engine",
+    "latex cv generator"
+   ],
+   "M": [
+    "resume builder",
+    "resume builder pdf",
+    "json resume"
+   ]
+  }
+ },
+ {
+  "task": "D03",
+  "arms": {
+   "K": [
+    "free-to-use alternative photoshop",
+    "alternative photoshop windows",
+    "free-to-use alternative"
+   ],
+   "A": [
+    "photoshop alternative",
+    "free image editor windows",
+    "photo editor open source"
+   ],
+   "B": [
+    "raster graphics editor",
+    "digital painting",
+    "layer based web editor"
+   ],
+   "M": [
+    "photoshop alternative",
+    "free image editor windows",
+    "raster graphics editor"
+   ]
+  }
+ },
+ {
+  "task": "D04",
+  "arms": {
+   "K": [
+    "online library image",
+    "library image annotation",
+    "online library"
+   ],
+   "A": [
+    "image annotation arrows javascript",
+    "image annotation library javascript",
+    "jquery image annotate"
+   ],
+   "B": [
+    "canvas drawing library",
+    "svg connectors",
+    "diagram library javascript"
+   ],
+   "M": [
+    "image annotation arrows javascript",
+    "image annotation library javascript",
+    "canvas drawing library"
+   ]
+  }
+ },
+ {
+  "task": "D05",
+  "arms": {
+   "K": [
+    "embedded database support",
+    "database support encryption",
+    "embedded database"
+   ],
+   "A": [
+    "embedded encrypted database golang",
+    "encrypted embedded database nodejs",
+    "encrypted key value store"
+   ],
+   "B": [
+    "encryption at rest storage",
+    "sqlite encryption",
+    "lsm tree database"
+   ],
+   "M": [
+    "embedded encrypted database golang",
+    "encrypted embedded database nodejs",
+    "encryption at rest storage"
+   ]
+  }
+ },
+ {
+  "task": "D06",
+  "arms": {
+   "K": [
+    "high throughput pointcloud",
+    "throughput pointcloud viewer",
+    "high throughput"
+   ],
+   "A": [
+    "point cloud viewer",
+    "large point cloud viewer",
+    "point cloud visualization"
+   ],
+   "B": [
+    "octree point renderer",
+    "lidar visualization",
+    "mesh processing software"
+   ],
+   "M": [
+    "point cloud viewer",
+    "large point cloud viewer",
+    "octree point renderer"
+   ]
+  }
+ },
+ {
+  "task": "D07",
+  "arms": {
+   "K": [
+    "free modern display",
+    "modern display caller",
+    "free modern"
+   ],
+   "A": [
+    "caller id tapi",
+    "caller id windows modem",
+    "tapi caller id popup"
+   ],
+   "B": [
+    "telephony call monitor",
+    "call notification",
+    "softphone windows"
+   ],
+   "M": [
+    "caller id tapi",
+    "caller id windows modem",
+    "telephony call monitor"
+   ]
+  }
+ },
+ {
+  "task": "D08",
+  "arms": {
+   "K": [
+    "angularjs charting treemap",
+    "charting treemap heatmaps",
+    "angularjs charting"
+   ],
+   "A": [
+    "angularjs charts treemap",
+    "angular charting library",
+    "angularjs choropleth map"
+   ],
+   "B": [
+    "d3 directives",
+    "visualization grammar",
+    "treemap"
+   ],
+   "M": [
+    "angularjs charts treemap",
+    "angular charting library",
+    "d3 directives"
+   ]
+  }
+ },
+ {
+  "task": "D09",
+  "arms": {
+   "K": [
+    "alternative matplotlib scientific",
+    "matplotlib scientific plotting",
+    "alternative matplotlib"
+   ],
+   "A": [
+    "python plotting library",
+    "python scientific plotting",
+    "matplotlib alternative"
+   ],
+   "B": [
+    "declarative visualization python",
+    "grammar of graphics python",
+    "interactive plots notebook"
+   ],
+   "M": [
+    "python plotting library",
+    "python scientific plotting",
+    "declarative visualization python"
+   ]
+  }
+ },
+ {
+  "task": "D10",
+  "arms": {
+   "K": [
+    "free aztec code",
+    "aztec code decoder",
+    "free aztec"
+   ],
+   "A": [
+    "aztec code decoder",
+    "aztec barcode scanner linux",
+    "aztec code reader"
+   ],
+   "B": [
+    "barcode image processing",
+    "2d barcode library",
+    "zxing port"
+   ],
+   "M": [
+    "aztec code decoder",
+    "aztec barcode scanner linux",
+    "barcode image processing"
+   ]
+  }
+ },
+ {
+  "task": "D11",
+  "arms": {
+   "K": [
+    "convert indentations across",
+    "indentations across all",
+    "convert indentations"
+   ],
+   "A": [
+    "convert tabs to spaces",
+    "convert indentation files",
+    "bulk indentation converter"
+   ],
+   "B": [
+    "code formatter javascript",
+    "editorconfig",
+    "whitespace command line"
+   ],
+   "M": [
+    "convert tabs to spaces",
+    "convert indentation files",
+    "code formatter javascript"
+   ]
+  }
+ },
+ {
+  "task": "D12",
+  "arms": {
+   "K": [
+    "creating simple database",
+    "simple database ui",
+    "creating simple"
+   ],
+   "A": [
+    "simple database gui",
+    "local database forms",
+    "desktop database app sqlite"
+   ],
+   "B": [
+    "low code database",
+    "spreadsheet database",
+    "crud generator desktop"
+   ],
+   "M": [
+    "simple database gui",
+    "local database forms",
+    "low code database"
+   ]
+  }
+ },
+ {
+  "task": "D13",
+  "arms": {
+   "K": [
+    "mocking framework suggest",
+    "framework suggest c++",
+    "mocking framework"
+   ],
+   "A": [
+    "c++ mocking framework",
+    "c++ mock library",
+    "c++ unit testing mock"
+   ],
+   "B": [
+    "test doubles c++",
+    "function stubbing c++",
+    "header-only test framework"
+   ],
+   "M": [
+    "c++ mocking framework",
+    "c++ mock library",
+    "test doubles c++"
+   ]
+  }
+ },
+ {
+  "task": "D14",
+  "arms": {
+   "K": [
+    "fetching data website",
+    "data website posting",
+    "fetching data"
+   ],
+   "A": [
+    "json to excel python",
+    "web data to excel",
+    "excel python macro"
+   ],
+   "B": [
+    "excel add-in python",
+    "xlsx library",
+    "rest client excel"
+   ],
+   "M": [
+    "json to excel python",
+    "web data to excel",
+    "excel add-in python"
+   ]
+  }
+ },
+ {
+  "task": "D15",
+  "arms": {
+   "K": [
+    "displays outline html5",
+    "outline html5 documents",
+    "displays outline"
+   ],
+   "A": [
+    "html5 outline",
+    "html5 document outline tool",
+    "html outliner"
+   ],
+   "B": [
+    "heading structure",
+    "accessibility checker html",
+    "html validator"
+   ],
+   "M": [
+    "html5 outline",
+    "html5 document outline tool",
+    "heading structure"
+   ]
+  }
+ },
+ {
+  "task": "D16",
+  "arms": {
+   "K": [
+    "c++ api extract",
+    "api extract model",
+    "c++ api"
+   ],
+   "A": [
+    "glb loader c++",
+    "gltf c++ library",
+    "glb extract textures"
+   ],
+   "B": [
+    "3d asset importer",
+    "mesh converter",
+    "3d model conversion"
+   ],
+   "M": [
+    "glb loader c++",
+    "gltf c++ library",
+    "3d asset importer"
+   ]
+  }
+ },
+ {
+  "task": "D17",
+  "arms": {
+   "K": [
+    "javascript chart webapp",
+    "chart webapp",
+    "javascript chart"
+   ],
+   "A": [
+    "javascript chart editor csv",
+    "csv chart web app",
+    "online chart editor javascript"
+   ],
+   "B": [
+    "code playground",
+    "visualization notebook",
+    "dashboard builder"
+   ],
+   "M": [
+    "javascript chart editor csv",
+    "csv chart web app",
+    "code playground"
+   ]
+  }
+ },
+ {
+  "task": "D18",
+  "arms": {
+   "K": [
+    "graphics card api",
+    "card api lets",
+    "graphics card"
+   ],
+   "A": [
+    "cuda opengl interop",
+    "cuda graphics rendering",
+    "gpu draw to screen library"
+   ],
+   "B": [
+    "gpu path tracer",
+    "compute shader library",
+    "opengl windowing library"
+   ],
+   "M": [
+    "cuda opengl interop",
+    "cuda graphics rendering",
+    "gpu path tracer"
+   ]
+  }
+ },
+ {
+  "task": "D19",
+  "arms": {
+   "K": [
+    "easy web interface",
+    "web interface development",
+    "easy web"
+   ],
+   "A": [
+    "java web ui framework",
+    "easy web interface framework",
+    "admin interface framework"
+   ],
+   "B": [
+    "admin panel generator",
+    "server-side ui components",
+    "rapid application development"
+   ],
+   "M": [
+    "java web ui framework",
+    "easy web interface framework",
+    "admin panel generator"
+   ]
+  }
+ },
+ {
+  "task": "D20",
+  "arms": {
+   "K": [
+    "verify eu digital",
+    "eu digital covid",
+    "verify eu"
+   ],
+   "A": [
+    "eu digital covid certificate verify",
+    "covid certificate verifier linux",
+    "green pass verification"
+   ],
+   "B": [
+    "health certificate decoder",
+    "cose cwt qr",
+    "barcode webcam verify"
+   ],
+   "M": [
+    "eu digital covid certificate verify",
+    "covid certificate verifier linux",
+    "health certificate decoder"
+   ]
+  }
+ },
+ {
+  "task": "D21",
+  "arms": {
+   "K": [
+    "free php ide",
+    "php ide zero",
+    "free php"
+   ],
+   "A": [
+    "php ide debugging",
+    "php debugger windows",
+    "xdebug client"
+   ],
+   "B": [
+    "debugger frontend",
+    "local php server",
+    "php editor plugin"
+   ],
+   "M": [
+    "php ide debugging",
+    "php debugger windows",
+    "debugger frontend"
+   ]
+  }
+ },
+ {
+  "task": "D22",
+  "arms": {
+   "K": [
+    "azure documentdb generic",
+    "documentdb generic client",
+    "azure documentdb"
+   ],
+   "A": [
+    "documentdb client",
+    "azure documentdb explorer",
+    "documentdb gui windows"
+   ],
+   "B": [
+    "cosmos db",
+    "nosql database manager",
+    "database query tool"
+   ],
+   "M": [
+    "documentdb client",
+    "azure documentdb explorer",
+    "cosmos db"
+   ]
+  }
+ },
+ {
+  "task": "D23",
+  "arms": {
+   "K": [
+    "simulating gui delay",
+    "gui delay lag",
+    "simulating gui"
+   ],
+   "A": [
+    "simulate input lag",
+    "mouse keyboard delay windows",
+    "input delay simulator"
+   ],
+   "B": [
+    "input hook windows",
+    "usability impairment simulator",
+    "macro scripting windows"
+   ],
+   "M": [
+    "simulate input lag",
+    "mouse keyboard delay windows",
+    "input hook windows"
+   ]
+  }
+ },
+ {
+  "task": "D24",
+  "arms": {
+   "K": [
+    "choosing between authentication",
+    "between authentication look",
+    "choosing between"
+   ],
+   "A": [
+    "authenticator app",
+    "2fa authenticator",
+    "two factor authentication app"
+   ],
+   "B": [
+    "totp",
+    "password manager",
+    "hardware security key"
+   ],
+   "M": [
+    "authenticator app",
+    "2fa authenticator",
+    "totp"
+   ]
+  }
+ },
+ {
+  "task": "D25",
+  "arms": {
+   "K": [
+    "force installer setup",
+    "installer setup run",
+    "force installer"
+   ],
+   "A": [
+    "silent install automation",
+    "unattended installer windows",
+    "automate setup wizard"
+   ],
+   "B": [
+    "gui automation windows",
+    "package manager windows",
+    "software deployment"
+   ],
+   "M": [
+    "silent install automation",
+    "unattended installer windows",
+    "gui automation windows"
+   ]
+  }
+ },
+ {
+  "task": "D26",
+  "arms": {
+   "K": [
+    "emulate slow network",
+    "slow network connection",
+    "emulate slow"
+   ],
+   "A": [
+    "simulate slow network",
+    "network latency simulator",
+    "bandwidth throttling tool"
+   ],
+   "B": [
+    "fault injection proxy",
+    "network emulation",
+    "chaos testing"
+   ],
+   "M": [
+    "simulate slow network",
+    "network latency simulator",
+    "fault injection proxy"
+   ]
+  }
+ },
+ {
+  "task": "D27",
+  "arms": {
+   "K": [
+    "libraries sdks publishing",
+    "sdks publishing magazine",
+    "libraries sdks"
+   ],
+   "A": [
+    "magazine publishing app",
+    "digital magazine sdk",
+    "newspaper mobile app framework"
+   ],
+   "B": [
+    "epub reader",
+    "headless cms news",
+    "page flip"
+   ],
+   "M": [
+    "magazine publishing app",
+    "digital magazine sdk",
+    "epub reader"
+   ]
+  }
+ },
+ {
+  "task": "D28",
+  "arms": {
+   "K": [
+    "lightweight self-hosted synchronization",
+    "self-hosted synchronization",
+    "lightweight self-hosted"
+   ],
+   "A": [
+    "self-hosted file sync",
+    "lightweight file synchronization",
+    "file sync android desktop"
+   ],
+   "B": [
+    "peer-to-peer sync",
+    "webdav server",
+    "continuous file replication"
+   ],
+   "M": [
+    "self-hosted file sync",
+    "lightweight file synchronization",
+    "peer-to-peer sync"
+   ]
+  }
+ },
+ {
+  "task": "D29",
+  "arms": {
+   "K": [
+    "programmatically draw logic",
+    "draw logic circuits",
+    "programmatically draw"
+   ],
+   "A": [
+    "draw logic circuits",
+    "logic circuit diagram text",
+    "logic circuit pdf generator"
+   ],
+   "B": [
+    "circuit diagram latex",
+    "netlist schematic",
+    "text to diagram"
+   ],
+   "M": [
+    "draw logic circuits",
+    "logic circuit diagram text",
+    "circuit diagram latex"
+   ]
+  }
+ },
+ {
+  "task": "D30",
+  "arms": {
+   "K": [
+    "print identifier printed",
+    "identifier printed document",
+    "print identifier"
+   ],
+   "A": [
+    "print numbers on pdf",
+    "pdf numbering tool",
+    "add identifier to pdf"
+   ],
+   "B": [
+    "pdf watermark",
+    "variable data printing",
+    "pdf toolkit"
+   ],
+   "M": [
+    "print numbers on pdf",
+    "pdf numbering tool",
+    "pdf watermark"
+   ]
+  }
+ },
+ {
+  "task": "D31",
+  "arms": {
+   "K": [
+    "alternative math evaluators",
+    "math evaluators python",
+    "alternative math"
+   ],
+   "A": [
+    "python math expression evaluator",
+    "python expression parser",
+    "math evaluator variables python"
+   ],
+   "B": [
+    "safe eval python",
+    "symbolic mathematics",
+    "abstract syntax tree calculator"
+   ],
+   "M": [
+    "python math expression evaluator",
+    "python expression parser",
+    "safe eval python"
+   ]
+  }
+ },
+ {
+  "task": "D32",
+  "arms": {
+   "K": [
+    "free alternative s",
+    "alternative s codeandweb",
+    "free alternative"
+   ],
+   "A": [
+    "sprite sheet packer",
+    "texture packer free",
+    "physics editor collision shapes"
+   ],
+   "B": [
+    "texture atlas generator",
+    "normal map generator",
+    "2d game level editor"
+   ],
+   "M": [
+    "sprite sheet packer",
+    "texture packer free",
+    "texture atlas generator"
+   ]
+  }
+ },
+ {
+  "task": "D33",
+  "arms": {
+   "K": [
+    "copy files location",
+    "files location many",
+    "copy files"
+   ],
+   "A": [
+    "copy files multiple destinations",
+    "parallel copy multiple drives",
+    "copy one source many targets linux"
+   ],
+   "B": [
+    "disk cloning",
+    "tee pipe copy",
+    "multicast file distribution"
+   ],
+   "M": [
+    "copy files multiple destinations",
+    "parallel copy multiple drives",
+    "disk cloning"
+   ]
+  }
+ },
+ {
+  "task": "D34",
+  "arms": {
+   "K": [
+    "phpunit extension persist",
+    "extension persist auto-apply",
+    "phpunit extension"
+   ],
+   "A": [
+    "phpunit snapshot testing",
+    "phpunit persist test results",
+    "phpunit update expected"
+   ],
+   "B": [
+    "golden master testing",
+    "approval testing php",
+    "expectation snapshot assertions"
+   ],
+   "M": [
+    "phpunit snapshot testing",
+    "phpunit persist test results",
+    "golden master testing"
+   ]
+  }
+ },
+ {
+  "task": "D35",
+  "arms": {
+   "K": [
+    "bundling net assemblies",
+    "net assemblies single",
+    "bundling net"
+   ],
+   "A": [
+    "merge .net assemblies",
+    "bundle dll into exe .net",
+    "single assembly .net"
+   ],
+   "B": [
+    "il merge",
+    "assembly weaving",
+    "self-extracting packer .net"
+   ],
+   "M": [
+    "merge .net assemblies",
+    "bundle dll into exe .net",
+    "il merge"
+   ]
+  }
+ },
+ {
+  "task": "D36",
+  "arms": {
+   "K": [
+    "converting ade document",
+    "ade document adobe",
+    "converting ade"
+   ],
+   "A": [
+    "acsm to pdf",
+    "acsm converter",
+    "adobe digital editions download"
+   ],
+   "B": [
+    "ebook fulfillment",
+    "ebook management",
+    "adept protocol"
+   ],
+   "M": [
+    "acsm to pdf",
+    "acsm converter",
+    "ebook fulfillment"
+   ]
+  }
+ },
+ {
+  "task": "D37",
+  "arms": {
+   "K": [
+    "photo gallery virtual",
+    "gallery virtual folders",
+    "photo gallery"
+   ],
+   "A": [
+    "android gallery app",
+    "android photo gallery albums",
+    "gallery virtual folders"
+   ],
+   "B": [
+    "photo tagging android",
+    "media organizer",
+    "self-hosted photo gallery"
+   ],
+   "M": [
+    "android gallery app",
+    "android photo gallery albums",
+    "photo tagging android"
+   ]
+  }
+ },
+ {
+  "task": "D38",
+  "arms": {
+   "K": [
+    "colorize matching patterns",
+    "matching patterns grep",
+    "colorize matching"
+   ],
+   "A": [
+    "colorize pattern terminal",
+    "highlight matching text terminal",
+    "grep color highlight"
+   ],
+   "B": [
+    "log colorizer",
+    "output highlighter",
+    "terminal pager"
+   ],
+   "M": [
+    "colorize pattern terminal",
+    "highlight matching text terminal",
+    "log colorizer"
+   ]
+  }
+ },
+ {
+  "task": "D39",
+  "arms": {
+   "K": [
+    "html markdown javascript",
+    "markdown javascript converter",
+    "html markdown"
+   ],
+   "A": [
+    "html to markdown javascript",
+    "html to markdown converter",
+    "html markdown nodejs"
+   ],
+   "B": [
+    "dom to markdown",
+    "markup converter",
+    "web clipper"
+   ],
+   "M": [
+    "html to markdown javascript",
+    "html to markdown converter",
+    "dom to markdown"
+   ]
+  }
+ },
+ {
+  "task": "D40",
+  "arms": {
+   "K": [
+    "intercept tamper ssl",
+    "tamper ssl tls",
+    "intercept tamper"
+   ],
+   "A": [
+    "ssl tls intercept proxy",
+    "tls man in the middle",
+    "ssl interception tool"
+   ],
+   "B": [
+    "tcp proxy modify traffic",
+    "transparent proxy",
+    "packet manipulation"
+   ],
+   "M": [
+    "ssl tls intercept proxy",
+    "tls man in the middle",
+    "tcp proxy modify traffic"
+   ]
+  }
+ },
+ {
+  "task": "D41",
+  "arms": {
+   "K": [
+    "open source archiver",
+    "source archiver integrated",
+    "open source"
+   ],
+   "A": [
+    "archiver error correction",
+    "archive reed solomon",
+    "backup error correcting code"
+   ],
+   "B": [
+    "parity files",
+    "erasure coding",
+    "deduplicating backup"
+   ],
+   "M": [
+    "archiver error correction",
+    "archive reed solomon",
+    "parity files"
+   ]
+  }
+ },
+ {
+  "task": "D42",
+  "arms": {
+   "K": [
+    "ncurses git client",
+    "git client linux",
+    "ncurses git"
+   ],
+   "A": [
+    "git terminal ui",
+    "git ncurses client",
+    "text mode git"
+   ],
+   "B": [
+    "terminal file manager git",
+    "git history browser console",
+    "curses repository browser"
+   ],
+   "M": [
+    "git terminal ui",
+    "git ncurses client",
+    "terminal file manager git"
+   ]
+  }
+ },
+ {
+  "task": "D43",
+  "arms": {
+   "K": [
+    "automating process getting",
+    "process getting inside",
+    "automating process"
+   ],
+   "A": [
+    "browser automation",
+    "web scraping automation",
+    "headless browser scraping"
+   ],
+   "B": [
+    "browser macro recorder",
+    "userscript",
+    "end-to-end testing"
+   ],
+   "M": [
+    "browser automation",
+    "web scraping automation",
+    "browser macro recorder"
+   ]
+  }
+ },
+ {
+  "task": "D44",
+  "arms": {
+   "K": [
+    "timer visual alerts",
+    "visual alerts windows",
+    "timer visual"
+   ],
+   "A": [
+    "visual timer windows",
+    "pomodoro timer windows",
+    "countdown timer desktop"
+   ],
+   "B": [
+    "break reminder",
+    "screen overlay notification",
+    "time tracker desktop"
+   ],
+   "M": [
+    "visual timer windows",
+    "pomodoro timer windows",
+    "break reminder"
+   ]
+  }
+ },
+ {
+  "task": "D45",
+  "arms": {
+   "K": [
+    "streaming server options",
+    "server options",
+    "streaming server"
+   ],
+   "A": [
+    "udp multicast streaming server",
+    "video playlist streaming server",
+    "iptv multicast playout"
+   ],
+   "B": [
+    "broadcast automation",
+    "media server",
+    "mpeg-ts tools"
+   ],
+   "M": [
+    "udp multicast streaming server",
+    "video playlist streaming server",
+    "broadcast automation"
+   ]
+  }
+ },
+ {
+  "task": "D46",
+  "arms": {
+   "K": [
+    "online text editor",
+    "text editor stackexchange",
+    "online text"
+   ],
+   "A": [
+    "markdown editor javascript",
+    "stackexchange editor",
+    "wysiwyg markdown editor"
+   ],
+   "B": [
+    "rich text editor",
+    "code highlighting textarea",
+    "q&a platform"
+   ],
+   "M": [
+    "markdown editor javascript",
+    "stackexchange editor",
+    "rich text editor"
+   ]
+  }
+ },
+ {
+  "task": "D47",
+  "arms": {
+   "K": [
+    "lets individually control",
+    "individually control permissions",
+    "lets individually"
+   ],
+   "A": [
+    "android permission manager",
+    "android app permissions root",
+    "app ops android"
+   ],
+   "B": [
+    "xposed privacy",
+    "privacy guard",
+    "firewall android"
+   ],
+   "M": [
+    "android permission manager",
+    "android app permissions root",
+    "xposed privacy"
+   ]
+  }
+ },
+ {
+  "task": "D48",
+  "arms": {
+   "K": [
+    "revert yoda conditions",
+    "yoda conditions php",
+    "revert yoda"
+   ],
+   "A": [
+    "php yoda conditions",
+    "php formatter vscode",
+    "php code style fixer"
+   ],
+   "B": [
+    "abstract syntax tree refactoring php",
+    "coding standard sniffer",
+    "automated refactoring"
+   ],
+   "M": [
+    "php yoda conditions",
+    "php formatter vscode",
+    "abstract syntax tree refactoring php"
+   ]
+  }
+ },
+ {
+  "task": "D49",
+  "arms": {
+   "K": [
+    "c protobuf-like framework",
+    "protobuf-like framework malloc",
+    "c protobuf-like"
+   ],
+   "A": [
+    "protocol buffers c embedded",
+    "protobuf c no malloc",
+    "static allocation serialization c"
+   ],
+   "B": [
+    "zero-copy serialization",
+    "binary message c embedded",
+    "schema code generator c"
+   ],
+   "M": [
+    "protocol buffers c embedded",
+    "protobuf c no malloc",
+    "zero-copy serialization"
+   ]
+  }
+ },
+ {
+  "task": "D50",
+  "arms": {
+   "K": [
+    "brainfuck ide osx",
+    "ide osx",
+    "brainfuck ide"
+   ],
+   "A": [
+    "brainfuck ide",
+    "brainfuck interpreter mac",
+    "brainfuck debugger"
+   ],
+   "B": [
+    "esoteric language",
+    "esolang interpreter visualizer",
+    "language playground"
+   ],
+   "M": [
+    "brainfuck ide",
+    "brainfuck interpreter mac",
+    "esoteric language"
+   ]
+  }
+ }
+]
