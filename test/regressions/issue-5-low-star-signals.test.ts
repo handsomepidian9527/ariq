@@ -114,6 +114,12 @@ describe('issue 5: low-star discovery with explained demotion', () => {
     }
   });
 
+  it('does not claim single-day history for a fork whose last push predates the fork', async () => {
+    const untouchedFork = item('copy/untouched', {fork: true, created_at: '2025-06-01T00:00:00Z', pushed_at: '2023-03-01T00:00:00Z'});
+    const {result} = await run([untouchedFork]);
+    expect(result.candidates[0]).not.toHaveProperty('singleDayHistory');
+  });
+
   it('treats a long description made only of spaces as no description', async () => {
     const blank = ' '.repeat(300);
     const {result} = await run([{...emptyTemplate, description: blank}, {...shell, description: blank}, useful]);

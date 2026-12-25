@@ -78,8 +78,10 @@ export function demotionReasons(candidate: Candidate): DemotionReason[] {
 }
 
 export function hasSingleDayHistory(candidate: Candidate): boolean {
-  // Unknown or unparsable dates give NaN, which compares false.
-  return Date.parse(candidate.pushedAt) - Date.parse(candidate.createdAt ?? '') <= 24 * 60 * 60 * 1000;
+  // Unknown or unparsable dates give NaN, which compares false. A fork can carry a push date from before it
+  // was created, which says nothing about its own history.
+  const elapsed = Date.parse(candidate.pushedAt) - Date.parse(candidate.createdAt ?? '');
+  return elapsed >= 0 && elapsed <= 24 * 60 * 60 * 1000;
 }
 
 export function shortenDescription(candidate: Candidate): Candidate {
