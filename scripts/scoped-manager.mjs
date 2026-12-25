@@ -148,11 +148,15 @@ function splitCliTokens(text) {
         end += 1;
       }
       if (!closed) return null;
+      if (end + 1 < text.length && !/\s/.test(text[end + 1])) return null;
       tokens.push(unquoteCliToken(text.slice(i, end + 1)));
       i = end + 1;
     } else {
       let end = i;
-      while (end < text.length && !/\s/.test(text[end])) end += 1;
+      while (end < text.length && !/\s/.test(text[end])) {
+        if (text[end] === '"' || text[end] === "'") return null;
+        end += 1;
+      }
       tokens.push(text.slice(i, end));
       i = end;
     }
@@ -254,7 +258,7 @@ export function parseCodexMcpGetJson(stdout, entry) {
   if (
     t.type === 'stdio' &&
     sameEntry({ command: t.command, args: t.args, env: t.env }, entry) &&
-    !(Array.isArray(t.env_vars) && t.env_vars.length > 0) &&
+    (t.env_vars === undefined || t.env_vars === null || (Array.isArray(t.env_vars) && t.env_vars.length === 0)) &&
     !t.cwd
   ) {
     return 'verified';
@@ -370,6 +374,17 @@ export function parseManage(args) {
     hostCli,
     root: path.resolve(opts['--scope'] === 'user' ? os.homedir() : opts['--target'] || process.cwd()),
   };
+}
+
+function normalizeReceiptFiles(files) {
+  if (!isPlainObject(files)) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(files)) {
+    const norm = k.replace(/\\/g, '/');
+    if (Object.hasOwn(out, norm)) return null;
+    out[norm] = v;
+  }
+  return out;
 }
 
 function classifyRuntime(stamp, rt, shippedBytes) {
@@ -494,11 +509,12 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   }
 
   const presentHashes = Object.fromEntries([...installed].map(([rel, p]) => [rel, hash(snapshot(root, p).bytes)]));
+  const normalizedReceiptFiles = stamp ? normalizeReceiptFiles(stamp.files) : null;
   const skillOk =
-    !!stamp &&
+    !!normalizedReceiptFiles &&
     !!presentHashes['SKILL.md'] &&
-    Object.keys(presentHashes).length === Object.keys(stamp.files).length &&
-    Object.entries(stamp.files).every(([k, v]) => presentHashes[k] === v);
+    Object.keys(presentHashes).length === Object.keys(normalizedReceiptFiles).length &&
+    Object.entries(normalizedReceiptFiles).every(([k, v]) => presentHashes[k] === v);
 
   const shippedExists = fs.existsSync(shipped);
   const shippedBytes = shippedExists ? fs.readFileSync(shipped) : null;

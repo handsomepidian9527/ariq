@@ -58,6 +58,26 @@ describe('host CLI output format-drift safe degradation', () => {
         `  Args: "${entry.args[0]}`,
       ]);
       expect(parseClaudeMcpGet(unclosed, entry)).toBe('different_entry');
+
+      const adjacent = fmt([
+        'ariq:',
+        '  Scope: Project config (shared via .mcp.json)',
+        '  Status: ✔ Connected',
+        '  Type: stdio',
+        '  Command: "/opt"/node',
+        `  Args: "${entry.args[0]}"`,
+      ]);
+      expect(parseClaudeMcpGet(adjacent, entry)).toBe('different_entry');
+
+      const trailingQuote = fmt([
+        'ariq:',
+        '  Scope: Project config (shared via .mcp.json)',
+        '  Status: ✔ Connected',
+        '  Type: stdio',
+        '  Command: /opt/"node"',
+        `  Args: "${entry.args[0]}"`,
+      ]);
+      expect(parseClaudeMcpGet(trailingQuote, entry)).toBe('different_entry');
     });
   });
 
@@ -73,6 +93,8 @@ describe('host CLI output format-drift safe degradation', () => {
       expect(parseAgyMcpListMatch(JSON.stringify([{ name: 'ariq', type: 'stdio', status: 'enabled' }]), entry)).toBe(false);
       expect(parseAgyMcpListMatch(header + `ariq  enabled  stdio  /usr/bin/node "${entry.args[0]}"\n`, entry)).toBe(false);
       expect(parseAgyMcpListMatch(header + `ariq  stdio  enabled  /usr/bin/node "${entry.args[0]}" --extra\n`, entry)).toBe(false);
+      expect(parseAgyMcpListMatch(header + `ariq  stdio  enabled  "/usr/bin"/node "${entry.args[0]}"\n`, entry)).toBe(false);
+      expect(parseAgyMcpListMatch(header + `ariq  stdio  enabled  /usr/bin/"node" "${entry.args[0]}"\n`, entry)).toBe(false);
     });
   });
 
@@ -80,8 +102,10 @@ describe('host CLI output format-drift safe degradation', () => {
     const entry = { command: '/opt/node', args: ['/proj/.ariq-local/codex/server.mjs'], env: { ARIQ_ANONYMOUS: '1' } };
 
     it('verifies exact matching enabled stdio JSON payload', () => {
-      const ok = JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env } });
-      expect(parseCodexMcpGetJson(ok, entry)).toBe('verified');
+      for (const extra of [{}, { env_vars: null }, { env_vars: [] }]) {
+        const ok = JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env, ...extra } });
+        expect(parseCodexMcpGetJson(ok, entry)).toBe('verified');
+      }
     });
 
     it('fails closed on malformed JSON, schema drift, or extra transport settings', () => {
@@ -94,6 +118,8 @@ describe('host CLI output format-drift safe degradation', () => {
         JSON.stringify({ enabled: true, config: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env } }),
         JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env, cwd: '/tmp' } }),
         JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env, env_vars: ['TOKEN'] } }),
+        JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env, env_vars: 'TOKEN' } }),
+        JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: entry.env, env_vars: {} } }),
         JSON.stringify({ enabled: true, transport: { type: 'stdio', command: entry.command, args: entry.args, env: { ARIQ_ANONYMOUS: '1', EXTRA: '1' } } }),
       ];
       for (const payload of badPayloads) {
@@ -114,5 +140,45 @@ describe('host CLI output format-drift safe degradation', () => {
     expect(d.effectiveHostView).toBe('not_verified');
     expect(d.nextStep).toMatch(/unrecognized output format/i);
     expect(JSON.stringify(d)).not.toContain(canary);
+  });
+
+  it('accepts legacy Windows backslash receipt keys across doctor, update, and uninstall, and rejects colliding keys', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ariq-legacy-win-receipt-'));
+    roots.push(root);
+    await manage({ action: 'install', host: 'codex', scope: 'project', root });
+
+    const receiptPath = path.join(root, '.ariq-local', 'codex', 'receipt.json');
+    const original = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    const nestedKey = Object.keys(original.files).find((k) => k.includes('/'));
+    expect(nestedKey).toBeDefined();
+
+    // Rewrite nested POSIX key to legacy Windows backslash key
+    const legacyFiles: Record<string, string> = {};
+    for (const [k, v] of Object.entries(original.files as Record<string, string>)) {
+      legacyFiles[k.replace(/\//g, '\\')] = v;
+    }
+    fs.writeFileSync(receiptPath, JSON.stringify({ ...original, files: legacyFiles }) + '\n');
+
+    const doc = await manage({ action: 'doctor', host: 'codex', scope: 'project', root });
+    expect(doc.skillInstalled).toBe('verified');
+    expect(doc.localChecksOK).toBe(true);
+
+    // Colliding duplicate key (both POSIX and backslash forms) must fail closed
+    const collidingFiles = { ...legacyFiles, [nestedKey!]: original.files[nestedKey!] };
+    fs.writeFileSync(receiptPath, JSON.stringify({ ...original, files: collidingFiles }) + '\n');
+    const docCollide = await manage({ action: 'doctor', host: 'codex', scope: 'project', root });
+    expect(docCollide.skillInstalled).not.toBe('verified');
+    expect(docCollide.localChecksOK).toBe(false);
+
+    // Restore non-colliding legacy backslash keys, verify update and uninstall succeed
+    fs.writeFileSync(receiptPath, JSON.stringify({ ...original, files: legacyFiles }) + '\n');
+    const upd = await manage({ action: 'update', host: 'codex', scope: 'project', root });
+    expect(upd.ok).toBe(true);
+    const updatedReceipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    expect(Object.keys(updatedReceipt.files).some((k) => k.includes('\\'))).toBe(false);
+
+    fs.writeFileSync(receiptPath, JSON.stringify({ ...updatedReceipt, files: legacyFiles }) + '\n');
+    const un = await manage({ action: 'uninstall', host: 'codex', scope: 'project', root });
+    expect(un.ok).toBe(true);
   });
 });
