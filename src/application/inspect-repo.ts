@@ -231,7 +231,7 @@ async function runInspectRepo(
               })
               .catch((err) => {
                 readmeStatus =
-                  err instanceof RequestBudgetError
+                  err instanceof RequestBudgetError || controller.signal.aborted
                     ? 'budget_capped'
                     : err instanceof SourceRateLimitedError
                       ? 'rate_limited'

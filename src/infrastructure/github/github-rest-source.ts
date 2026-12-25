@@ -208,6 +208,7 @@ export class GitHubRestSource implements RepositorySource {
     // Without a token, a missing path and a repository that is missing or not public look the same.
     // Confirm the repository is public first; if it became public during the call, retry the read once.
     if (open.status === 404 && opts.confirmMissing) {
+      await open.body?.cancel().catch(() => {});
       await this.fetchPublicRepository(name, { signal: opts.signal, onHttpRequest: opts.onHttpRequest });
       return this.repoRequest(name, suffix, { ...opts, confirmMissing: false });
     }
@@ -523,12 +524,11 @@ export class GitHubRestSource implements RepositorySource {
     if (data.items.some((item) => classifyVisibility(item.repository) !== 'public')) {
       throw new SourceNotPublicError();
     }
-    const allowedNames = new Set<string>([name.toLowerCase()]);
-    if (canonicalFullName) allowedNames.add((canonicalFullName as string).toLowerCase());
+    const allowedName = canonicalFullName ? (canonicalFullName as string).toLowerCase() : name.toLowerCase();
     let repoMismatchCount = 0;
     const verifiedItems = data.items.filter((item) => {
       const rawFullName = (item.repository as { full_name?: unknown })?.full_name;
-      if (typeof rawFullName !== 'string' || !rawFullName.trim() || !allowedNames.has(rawFullName.trim().toLowerCase())) {
+      if (typeof rawFullName !== 'string' || !rawFullName.trim() || rawFullName.trim().toLowerCase() !== allowedName) {
         repoMismatchCount += 1;
         return false;
       }
@@ -539,7 +539,7 @@ export class GitHubRestSource implements RepositorySource {
       url: item.html_url ?? '',
       ...(item.text_matches?.[0]?.fragment ? { fragment: item.text_matches[0].fragment.slice(0, 240) } : {}),
     }));
-    const incomplete = data.incomplete_results === true || repoMismatchCount > 0;
+    const incomplete = data.incomplete_results === true;
 
     return {
       mode: 'github_code_search',

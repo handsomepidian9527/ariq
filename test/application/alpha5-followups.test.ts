@@ -105,6 +105,21 @@ describe('alpha.5 follow-up fixes', () => {
       expect(res.progressiveDisclosureHint).not.toContain('readmeMode="none"');
       expect(res.progressiveDisclosureHint).toMatch(/budget/i);
     });
+
+    it('reports readmeStatus="budget_capped" when duration timer aborts README fetch', async () => {
+      const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxDurationMs: 200 });
+      const source = makeInspectStub(async (_repo, _ref, _maxBytes, opts) => {
+        return await new Promise((_resolve, reject) => {
+          opts?.signal?.addEventListener('abort', () => {
+            reject(new Error('GitHub request timed out or was cancelled'));
+          });
+        });
+      });
+      const res = await inspectRepo({ source, budget }, { repo: REPO, readmeMode: 'excerpt' });
+      expect(res.readmeStatus).toBe('budget_capped');
+      expect(res.progressiveDisclosureHint).not.toContain('readmeMode="none"');
+      expect(res.progressiveDisclosureHint).toMatch(/budget/i);
+    });
   });
 
   describe('readFile 404 visibility-race retry', () => {
@@ -192,7 +207,7 @@ describe('alpha.5 follow-up fixes', () => {
   });
 
   describe('searchCode repository consistency (including renames)', () => {
-    it('accepts case-insensitive matches and canonical renamed repository full_name', async () => {
+    it('accepts case-insensitive canonical renamed repository full_name and discards stale old-name match', async () => {
       const source = new GitHubRestSource({
         token: 'synthetic-token',
         version: 'fixture',
@@ -212,9 +227,11 @@ describe('alpha.5 follow-up fixes', () => {
       });
       const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard });
       const res = await searchCode({ source, budget }, { repo: 'old-org/old-name', query: 'foo', ref: SHA });
-      expect(res.status).toBe('ok');
-      expect(res.matches).toHaveLength(2);
-      expect(res.totalCount).toBe(2);
+      expect(res.status).toBe('partial');
+      expect(res.matches.map((m) => m.path)).toEqual(['a.ts']);
+      expect(res.totalCount).toBe(1);
+      expect(res.gaps.join(' ')).toContain('Discarded 1 code-search match(es)');
+      expect(res.gaps.join(' ')).not.toContain('GitHub timed out');
     });
 
     it('drops public matches from unrelated repositories and marks result partial without echoing foreign name', async () => {
@@ -242,6 +259,7 @@ describe('alpha.5 follow-up fixes', () => {
       expect(res.matches.map((m) => m.path)).toEqual(['good.ts']);
       expect(res.totalCount).toBe(1);
       expect(res.gaps.join(' ')).toContain('Discarded 2 code-search match(es)');
+      expect(res.gaps.join(' ')).not.toContain('GitHub timed out');
       expect(JSON.stringify(res)).not.toContain('other/foreign');
     });
 

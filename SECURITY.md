@@ -43,7 +43,7 @@ Requests per tool call, with a token set (measured with synthetic data):
 Some calls need more:
 
 - A README or license excerpt in an inspection, or a file over 1 MB: 1 more, or 2 with the quota used up.
-- A file that is not found: 2 more while the quota lasts (confirming visibility and retrying once), or 0 extra beyond the visibility checks once the quota is used up.
+- A file that is not found: 2 more while the anonymous quota lasts (confirming visibility and retrying once), up to 3–4 follow-up requests if that 404 consumes the final anonymous request and switches to token-backed confirmation/retry, or 0 extra beyond the visibility checks once the quota is already used up.
 - Retries after a short rate limit are counted too.
 
 The first call after the quota runs out also spends one refused attempt, or a few when several run at once. Without a token, only the points in the list above apply.
