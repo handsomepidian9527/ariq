@@ -439,7 +439,8 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     expect(v.queryOutcomes[0]!.relaxed).toBeUndefined();
     expect(v.gaps.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
     expect(v.gaps.join(' ')).toContain('request budget exhausted');
-    expect(v.budget.sessionGaps).toBeDefined();
+    expect(v.budget.sessionGaps?.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('request budget exhausted');
   });
 
   it('records a gap and sessionGaps when active time budget skips an eligible relaxed retry', async () => {
@@ -454,7 +455,8 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     expect(v.queryOutcomes[0]!.relaxed).toBeUndefined();
     expect(v.gaps.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
     expect(v.gaps.join(' ')).toContain('active time budget reached');
-    expect(v.budget.sessionGaps).toBeDefined();
+    expect(v.budget.sessionGaps?.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('active time budget reached');
   });
 
   it('records a gap with deduplicated count when per-call retry cap skips eligible relaxed retries', async () => {
