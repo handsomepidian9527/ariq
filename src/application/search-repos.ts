@@ -3,7 +3,7 @@
  * round-robin multi-query merging, per-query status distinction, and zero star-count cutoffs.
  */
 
-import { mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
+import { MAX_DEMOTED_LISTED, mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
@@ -324,11 +324,11 @@ async function runSearchRepos(
 
   if (stats.droppedCount > 0) {
     scope.addGap(
-      `Candidate cap applied: returned ${stats.returnedCount}/${stats.totalUniqueFound} unique candidates (${stats.droppedCount} dropped; ${stats.queriesRepresented}/${stats.queriesWithResults} non-empty queries represented via round-robin${stats.emptyShellsDemoted > 0 ? `; ${stats.emptyShellsDemoted} empty-shell repos demoted` : ''}).`,
+      `Candidate cap applied: returned ${stats.returnedCount}/${stats.totalUniqueFound} unique candidates (${stats.droppedCount} dropped; ${stats.queriesRepresented}/${stats.queriesWithResults} non-empty queries represented via round-robin${stats.demotedCount > 0 ? `; ${stats.demotedCount} demoted, see demotedFor and candidateStats.demotedNotReturned (lists at most ${MAX_DEMOTED_LISTED})` : ''}).`,
     );
-  } else if (stats.emptyShellsDemoted > 0) {
+  } else if (stats.demotedCount > 0) {
     scope.addGap(
-      `Demoted ${stats.emptyShellsDemoted} empty-shell repo(s) (0 stars, no description, no topics) below substantive candidates.`,
+      `Sorted ${stats.demotedCount} candidate(s) last because of metadata clues listed in demotedFor (never star count alone). Inspect one anyway if it fits.`,
     );
   }
 

@@ -25,6 +25,7 @@ Every factual claim in an ARIQ report must carry:
 ## Ranking, Absence & Requirement-Boundary Rules
 
 - Do **not** discard low-star repositories solely because of star count.
+- `ariq_search_repos` sorts a candidate last only for a reason named in `demotedFor` (`empty_shell`, `zero_size`, `archived_fork`, `undescribed_template`). These are metadata clues, not verdicts: a small, new, or badly described tool can trigger one. If the name or topic fits, inspect it anyway. Demoted candidates cut by the cap are listed in `candidateStats.demotedNotReturned`, at most 8 of them; `demotedCount` counts all, including those returned. If more were cut than listed, say the list is incomplete and use a narrower query to see the rest. `singleDayHistory` is shown for information and changes nothing.
 - Do **not** claim "nobody has built this." When empty, list the exact sources checked and queries run.
 - `Repository not available` means not found **or** not confirmed public. Report it as unavailable; do not guess which, and do not fetch the repository another way unless the user asks.
 - Always distinguish: `empty` vs `rate_limited` vs `failed` vs `not_configured` vs `degraded_unauthenticated` vs `privacy_rejected` vs `budget_capped`.
