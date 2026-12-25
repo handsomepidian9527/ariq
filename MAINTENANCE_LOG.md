@@ -4,6 +4,39 @@
 
 ---
 
+## [2026-12-25] 補充 GitHub 授權說明、alpha.5 匿名優先讀取與 Backlog 紀錄（已完成本地驗證，待建立獨立 docs PR 與 Jarvis 驗收；未合併、未發布）
+
+### 摘要
+基於 `origin/main`（`8ef948dd1ca27d64cfd4e4ee7f0c2b4dcfe1c30b`）於獨立 worktree（分支 `docs/github-auth-guidance`）進行純文件更新，**未修改任何執行邏輯、版號（維持 `0.2.0-alpha.5`）或相依套件**，亦未干擾其他 Agent 進行中的 Issue #1 研究工作目錄。因 ARIQ 倉庫未設獨立 `docs/backlog.md`（與舊版 Needle 不同），3 項未來待辦統一記入既有 `MAINTENANCE_LOG.md`（本筆）與雙語 README 的 Roadmap 區塊。
+
+### 新增與變更
+- **`README.md` / `README.zh-TW.md`（各 `+26 / -3` 行，未觸及 `Compatibility Matrix` / `Current Limitations` 以避開開放中 PR #16 衝突）：**
+  1. Quick Start 方式 B 改為精簡指向下方新節，維持匿名免登入可用、不強制登入。
+  2. Quick Start 新增第 4 節（`#4-optional-github-auth-recommended-for-multi-repo-or-deep-research` / `#4-選用-github-授權多專案或深度研究建議`）：列出 GitHub 官方 REST API 限額表（Core `60/hr` per IP vs `5,000/hr`；Repo Search `10/min` vs `30/min`；Code Search 需驗證且 `10/min`），明示授權後仍可能因搜尋每分鐘限額或次級限流回傳 `rate_limited`。
+  3. 優先推薦僅勾選 Public Repositories（read-only）之 Fine-grained PAT，並區分 `gh auth login` 預設通常包含較廣 OAuth 範圍（往往含私人 `repo` 權限），以及說明 `ARIQ_NO_GH_TOKEN=1` 僅停用 `gh` 回退。
+  4. 明確提醒啟用授權時須從 MCP 設定移除 `ARIQ_ANONYMOUS=1`（並提醒透過 `scripts/cli.mjs` 安裝後手動編輯受管 MCP 項目會被視為使用者自訂項目而保留）。
+  5. 完整對齊 `src/infrastructure/github/token.ts` 憑證讀取順序：`ARIQ_ANONYMOUS=1` → `ARIQ_GITHUB_TOKEN` → `$XDG_CONFIG_HOME/ariq/token`（或 `$HOME/.config/ariq/token`）→ `GITHUB_TOKEN` → `gh auth token`（除非設 `ARIQ_NO_GH_TOKEN=1`）→ 匿名公開 REST。
+  6. 說明 `v0.2.0-alpha.5` 匿名優先讀取與 Token Fallback 機制（搜尋直接用 Token；儲存庫內容先匿名發送，匿名每小時 60 次耗盡後才改用 Token 直到重置，並於前後重確認公開性、不繞過次級限流，連結至 `SECURITY.md#public-repositories-only`）。
+  7. 修正 Migrating from Needle 節之憑證說明（原「僅讀取」表述不完整），並對齊 Troubleshooting 的 `rate_limited` 列。
+- **`MAINTENANCE_LOG.md`：** 置頂新增本筆紀錄與下方 3 項 Backlog。
+
+### 規劃中／暫不實作之 Backlog 紀錄（僅記錄，尚未實作）
+1. **Deep 模式額度預檢：** 進入 `deep` 工作階段前檢查快取的 `X-RateLimit-*` 標頭（必要時可選呼叫不計入主額度的 `GET /rate_limit`，頻繁呼叫仍可能觸發次級限流），剩餘配額低於本輪預算時提前提醒且不阻擋匿名體驗。
+2. **可操作之限流提示：** 發生限流時明確區分主額度耗盡與搜尋／次級限流，於 GitHub 有提供時顯示重置時間，並提示設定僅公開唯讀 Fine-grained PAT 及移除 `ARIQ_ANONYMOUS=1`。
+3. **中斷後斷點續查：** 於 `rate_limited` 或 `budget_capped` 中斷後銜接既有進度而不重跑已完成查詢，並嚴守 ARIQ「預設零寫檔」原則（例如顯式啟用的續查狀態或可複製交接檢查點）。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 實際執行）
+- **`npm ci`：** exit 0，`added 147 packages`，`found 0 vulnerabilities`。
+- **`npm run check`：** exit 0，`sync-skills` 完成，`tsc --noEmit` 0 錯誤，建置 `dist/server.mjs`（`1.5mb`）與 `dist/config-parsers.mjs`（`78.0kb`），**`34/34` 測試檔、`454/454` 測試通過**（`13.50s`）。
+- **CI 對齊檢查：** `diff -ru skills integrations/antigravity/ariq/skills` 無差異；`RUNTIME_NOTICES.txt` 與 `bundled-notices.mjs` 及 plugin 副本無差異；`node scripts/demo.mjs` 與 `node scripts/explore.mjs` exit 0；`npm audit --audit-level=high` `found 0 vulnerabilities`；`npm pack --dry-run` **`60` 檔**（`650.0 kB` packed / `3.4 MB` unpacked）。
+- **文件衛生檢查：** `git diff --check` exit 0；相對 Markdown 連結與 GitHub 風格錨點檢查 **`52/52` OK（`0` broken，含中英文新錨點與 `./SECURITY.md#public-repositories-only`）**；README diff 隱私與機密掃描 `0` 命中（以詞邊界 `\bsk-` 排除 `zero-disk-write-by-default` 誤報）。
+
+### 已知限制與下一步
+- **未驗證：** 本輪未實測真實 GitHub 限流／Token 切換或活體宿主對話；未重跑 Node 20/22（留待遠端 PR CI 驗證）。
+- **下一步：** 建立獨立 docs PR，等待遠端 CI 與 Jarvis 驗收；不合併、不升版、不發布。
+
+---
+
 ## [2026-12-25] 準備 v0.2.0-alpha.5 安全修正候選版（未建立 Tag、未發布，待 Jarvis 最終確認）
 
 ### 摘要
