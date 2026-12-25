@@ -11,11 +11,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ['20', '22']
+        node-version: ['20', '22', '24']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -42,6 +42,55 @@ jobs:
 
       - name: Audit dependencies (high+)
         run: npm audit --audit-level=high
+
+      - name: Inspect npm pack contents
+        run: npm pack --dry-run
+
+  verify-windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22']
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Clean install
+        run: npm ci
+
+      - name: Sync, typecheck, and build
+        run: |
+          npm run sync-skills
+          npm run typecheck
+          npm run build
+
+      - name: Run cross-platform core and stdio tests
+        run: >-
+          npx vitest run
+          test/domain
+          test/application
+          test/infrastructure/github-rest-source.test.ts
+          test/infrastructure/public-repositories-only.test.ts
+          test/infrastructure/mcp-stdio.e2e.test.ts
+          test/regressions/toml-parse.test.ts
+          test/regressions/v0.1.4-mcp-contract.test.ts
+          test/regressions/v0.1.1-regressions.test.ts
+          test/regressions/v0.1.4-regressions.test.ts
+          test/regressions/v0.2.0-public-alpha.test.ts
+          test/regressions/value-integrity.test.ts
+
+      - name: Verify offline demos
+        run: |
+          node scripts/demo.mjs
+          node scripts/explore.mjs | Out-Null
 
       - name: Inspect npm pack contents
         run: npm pack --dry-run
