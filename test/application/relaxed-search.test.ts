@@ -80,6 +80,21 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     expect(relaxQuery('a tool for the')).toBeNull();
   });
 
+  it('counts a repeated word once when shortening, whatever its case', () => {
+    const query = 'manga reader for Manga offline ipad';
+    expect(relaxQuery(query)).toBe('manga reader offline');
+    expect(extractDroppedTerms(query)).toEqual(['ipad']);
+    expect(relaxQuery('the tool and the Tool')).toBeNull();
+  });
+
+  it('spends no request on a retry that would search for one repeated word', async () => {
+    const { source, requests } = arrange();
+    const v = await searchRepos({ source, budget: standard() }, { queries: ['the tool and the Tool'], relaxEmpty: true });
+    expect(v.queryOutcomes[0]!.status).toBe('empty');
+    expect(v.queryOutcomes[0]!.relaxed).toBeUndefined();
+    expect(requests).toHaveLength(1);
+  });
+
   it('recovers leads, keeps the original query empty, and discloses the broader query', async () => {
     const { source, requests } = arrange();
     const budget = standard();

@@ -22,14 +22,15 @@ const MAX_RELAXED_QUERIES = 3;
 const RELAXED_FETCH = 20;
 const FILLER_WORDS = new Set(['a', 'an', 'and', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
 
+/** Non-filler words of a query, repeated words collapsed case-insensitively, in first-seen order. */
 function contentWords(query: string): string[] {
-  return query.trim().split(/\s+/).filter((w) => w && !FILLER_WORDS.has(w.toLowerCase()));
+  return dedupeTerms(query.trim().split(/\s+/).filter((w) => !FILLER_WORDS.has(w.toLowerCase())));
 }
 
 /**
  * GitHub repository search requires every word to match, so a natural 5-word query is
  * usually empty. Returns a shorter variant, or null when shortening would not be a
- * faithful broadening (already short, quoted, qualified, boolean, or under two non-filler words).
+ * faithful broadening (already short, quoted, qualified, boolean, or under two distinct non-filler words).
  */
 export function relaxQuery(query: string): string | null {
   if (/[":()]/.test(query)) return null;
@@ -57,16 +58,7 @@ function dedupeTerms(terms: string[]): string[] {
  * while preserving first-seen casing and order.
  */
 export function extractDroppedTerms(query: string): string[] {
-  const words = contentWords(query);
-  const seen = new Set(words.slice(0, RELAXED_WORDS).map((w) => w.toLowerCase()));
-  const result: string[] = [];
-  for (const word of words.slice(RELAXED_WORDS)) {
-    const key = word.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(word);
-  }
-  return result;
+  return contentWords(query).slice(RELAXED_WORDS);
 }
 
 function isFailureOrCapStatus(status: SourceStatus | undefined): boolean {
