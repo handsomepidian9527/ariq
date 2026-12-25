@@ -60,8 +60,8 @@ async function runSearchCode(
 
   // GitHub combines several repo:/org:/user: scopes, so one in the query would search outside this repository,
   // including non-public ones. Rejected before any request; quoted text is a literal and stays allowed.
-  if (/(?:^|[\s(])-?(?:repo|org|user|enterprise):/i.test(check.sanitizedQuery.replace(/"[^"]*"/g, '""'))) {
-    const note = 'Code search covers only the given repository. Remove repo:, org:, user: or enterprise: from the query.';
+  if (/(?:^|\W)(?:repo|org|user|enterprise):/i.test(check.sanitizedQuery.replace(/"[^"]*"/g, '""'))) {
+    const note = 'Code search covers only the given repository. Remove repo:, org:, user: or enterprise: from the query, or put it in quotes to search for that text.';
     scope.addGap(note);
     return {
       status: 'privacy_rejected',
