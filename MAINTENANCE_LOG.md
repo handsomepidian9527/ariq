@@ -4,6 +4,39 @@
 
 ---
 
+## [2026-12-25] Engineering & Reliability 依序合併 #28–#33、Jarvis 合併前兩項補強與最終 main 驗收（已完成且驗證；維持 0.2.0-alpha.5，不發布）
+
+### 摘要
+依 Jarvis 條件式驗收指示，完成兩項合併前離線重現與修正後，依序以 merge commit 將 `#28` → `#29` → `#30` → `#31` → `#32` → `#33` 合併至 `main`（`d684d5b`），並將 Draft PR `#34`（`a9612e9`）獨有改進完整帶入正式 `main`（未直接合併 `#34`）。**版號維持 `0.2.0-alpha.5`，未建立新 Tag、未發布 npm，亦未觸及 Claude 的 `evals/`、研究／排名／正式 Skill 行為或外部 PR `#16`、`#20`。**
+
+### 新增與變更
+- **依序合併至 `main` 之 PR 與 Merge Commit：**
+  - PR `#28`（`ci/node24-actions-and-windows-matrix`）：`59fe4fe`（Node 20/22/24 與 Windows Node 22 CI 矩陣）
+  - PR `#29`（`fix/alpha5-readme-404-codesearch`）：`eb7e3bd`（含 CodeRabbit 架構發現修正：匿名 404 retry 最終回應仍確認可見性，避免誤報檔案不存在）
+  - PR `#30`（`fix/issue14-relaxed-gap-and-json-editor-rename`）：`4102e23`（確認先前 `mergeable: false` 為 `#28` 合併後 GitHub 非同步重算的暫態，更新前 API 已恢復 `mergeable: true` / `clean`）
+  - PR `#31`（`fix/cross-host-cli-parsing-and-win-compat`）：`1b24ef7`（含 `test/regressions/cli-format-drift.test.ts` 加入 Windows CI 矩陣）
+  - PR `#32`（`feat/github-quota-telemetry-and-doctor-auth`）：`fd7bbc5`（含 `github-quota.test.ts`、`doctor-auth.test.ts` 加入 Windows CI 矩陣及 `test/regressions/doctor-auth.test.ts` `win32` `EPERM` symlink 保護）
+  - PR `#33`（`feat/interrupt-continuation-checkpoint`）：`d684d5b`（因複雜 merge commit `8943efd` 遭 GitHub 快取為 `CONFLICTING/DIRTY`——但 `merge-tree` 驗證樹物件完全相同且零衝突標記——改以基於 `fd7bbc5` 之單一父節點線性 commit `2eddfc2` 推進，樹物件同為 `c4df3d392c7a23ec081721db4f841e87caf919df`；合併前已確認 `MERGEABLE` 與 0 未解決討論）
+- **Jarvis 合併前兩項補強（已先離線重現再修正，隨 `#33` 進入 `main`）：**
+  1. **`continuation` 保留 `relaxEmpty` 策略與來源資訊（`src/domain/continuation.ts`、`src/application/search-repos.ts`）：** 新增 `PendingRelaxedRetry`、`pendingOriginalQueries`、`pendingRelaxedRetries` 與 `relaxEmpty` 欄位，區分尚未執行的原始查詢與中斷的 relaxed retry（保留 `originalQuery`、`droppedTerms`）；僅剩 relaxed retry 時設 `relaxEmpty: false`，避免重複縮短或重跑已完成查詢。
+  2. **並行 primary 與 secondary 限流合併（`src/domain/continuation.ts`、`src/application/search-repos.ts`、`src/application/inspect-repo.ts`）：** 新增 `RateLimitEvent` 與 `mergeRateLimitInterruptions()`，任一事件為 secondary 即升級為 `github_secondary_rate_limit`（不建議切換 PAT），且取所有有效限流中**最晚**的 `resetAt` 作為 `retryAfter`，避免建議早於仍有效限流時間重試。
+- **Draft PR `#34`（`a9612e9`）差異核對：** `git diff --stat a9612e9..origin/main` 僅 4 個檔案有預期差異（`src/application/inspect-repo.ts`、`src/application/search-repos.ts`、`src/domain/continuation.ts`、`test/application/integration-reliability.test.ts`，共 +286/-52 行），內容全數為上述兩項補強與對應測試；`#34` 獨有的 typed primary/secondary rate-limit 傳遞、`test/application/integration-reliability.test.ts`（447 行）及 Windows CI 矩陣擴充與 `win32` `EPERM` 保護均已完整保留於 `main`。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 與 GitHub Actions 實際執行）
+- **`npm ci && npm run check`（`d684d5b` 乾淨 worktree）：** `npm ci` exit 0（147 套件，0 vulnerabilities）；`tsc --noEmit` 0 錯誤；build 完成；**`40/40` 測試檔、`507/507` 測試通過**（`4.63s`）。
+- **技能與授權聲明一致性：** `diff -ru skills integrations/antigravity/ariq/skills` 無差異；`RUNTIME_NOTICES.txt` 與 `scripts/bundled-notices.mjs .` 及 Antigravity 副本皆無差異。
+- **離線腳本與安全稽核：** `node scripts/demo.mjs` 與 `node scripts/explore.mjs` exit 0；`npm audit --audit-level=high` 回報 `0 vulnerabilities`。
+- **打包與 tarball 執行期探測（`/tmp/ariq-final-pack` 為暫存目錄，驗證後已刪除）：** `npm pack` 產生 `ariq-0.2.0-alpha.5.tgz`（`60` 檔，壓縮 `665.2 kB` / 解壓 `3.5 MB`，`shasum: a89ea468219ef3fd4658afdcb1ad8389b8ceaa52`）；解壓後 `scripts/cli.mjs --version` 輸出 `0.2.0-alpha.5`；`probeRuntime` 回報 `serverVersion: "0.2.0-alpha.5"`、`7` 個 MCP 工具、`smoke: "offline plan"`、`networkRequestsBySmoke: 0`。
+- **遠端 GitHub Actions CI：**
+  - PR `#33`（`2eddfc2`，run `51798680861`）：`verify (20)` / `verify (22)` / `verify (24)` / `verify-windows (22)` 皆 `completed / success`；`cubic · AI code reviewer` 因 force-push 後無法啟動增量審查而回 `neutral`（同一樹物件 `c4df3d392c7a23ec081721db4f841e87caf919df` 已於前次 `8943efd` 通過 `cubic` `SUCCESS` 且 0 未解決討論）；`CodeRabbit` 當時處於 `queued`。
+  - `main` push（`d684d5b`，run `51798862752`）：`verify (20)` / `verify (22)` / `verify (24)` / `verify-windows (22)` 皆 `completed / success`。
+
+### 已知限制與未驗證缺口
+- **未驗證：** 本輪未實測真實 GitHub 限流／Token 切換／私有 repo 轉態整合情境、未進行活體互動式 AI 宿主對話驗收、未於 Windows 提權環境實測 symlink 建立分支（`win32` `EPERM` 情境由保護分支跳過）。
+- **版本狀態：** `package.json` 維持 `0.2.0-alpha.5`，未建立 `v0.2.0-alpha.6` Tag 或發布新版本。
+
+---
+
 ## [2026-12-25] 補充 GitHub 授權說明、alpha.5 匿名優先讀取與 Backlog 紀錄（PR #27 已修正審查意見並驗證，待遠端 CI 全綠後合併；不升版、不發布）
 
 ### 摘要
