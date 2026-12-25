@@ -8,9 +8,11 @@ import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
+import { emitDeepQuotaPreflight } from './quota-preflight.ts';
 import {
   SourceNetworkError,
   SourceRateLimitedError,
+  type GitHubQuotaSnapshot,
   type RepositorySource,
 } from './ports/repository-source.ts';
 
@@ -119,6 +121,7 @@ export interface SearchReposResult {
   queryOutcomes: QueryOutcome[];
   gaps: string[];
   hostSearchSuggestions?: string[];
+  githubQuota?: GitHubQuotaSnapshot;
   budget: CallBudgetSnapshot;
 }
 
@@ -151,6 +154,7 @@ async function runSearchRepos(
   if (input.queries.length > MAX_QUERIES) {
     scope.addGap(`Truncated query list from ${input.queries.length} to ${MAX_QUERIES}.`);
   }
+  const preflight = emitDeepQuotaPreflight(source, budget, scope, 'search');
 
   for (let i = 0; i < trimmedQueries.length; i += 1) {
     const rawQuery = trimmedQueries[i]!;
@@ -392,6 +396,9 @@ async function runSearchRepos(
     hasSkippedRelaxedLimit ||
     completedOutcomes.some((q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status));
 
+  const hasRateLimit = completedOutcomes.some((q) => q.status === 'rate_limited' || q.relaxed?.status === 'rate_limited');
+  const quotaSnapshot = preflight.warned || hasRateLimit ? source.getQuotaSnapshot?.() : undefined;
+
   return {
     depth: budget.depth,
     authMode: source.authMode,
@@ -401,6 +408,7 @@ async function runSearchRepos(
     candidateStats: stats,
     queryOutcomes: completedOutcomes,
     gaps: scope.gaps,
+    ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
     ...(emitHostSuggestions
       ? {
           hostSearchSuggestions: [

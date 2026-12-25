@@ -62,13 +62,39 @@ export class SourceError extends Error {
   }
 }
 
+export type QuotaBucketKey =
+  | 'anonymous_core'
+  | 'anonymous_search'
+  | 'authenticated_core'
+  | 'authenticated_search'
+  | 'authenticated_code_search';
+
+export interface QuotaBucketState {
+  limit: number | null;
+  remaining: number | null;
+  used: number | null;
+  resetAt: string | null;
+  observedAt: string;
+  secondaryLimitedUntil?: string | null;
+}
+
+export interface GitHubQuotaSnapshot {
+  authMode: 'authenticated' | 'unauthenticated';
+  buckets: Partial<Record<QuotaBucketKey, QuotaBucketState>>;
+}
+
 export class SourceRateLimitedError extends SourceError {
   override name = 'SourceRateLimitedError';
+  readonly kind: 'primary' | 'secondary';
+  readonly bucket?: QuotaBucketKey;
   constructor(
     readonly resetAt: Date | null,
     message: string,
+    opts?: { kind?: 'primary' | 'secondary'; bucket?: QuotaBucketKey },
   ) {
     super(message, 429);
+    this.kind = opts?.kind ?? 'primary';
+    this.bucket = opts?.bucket;
   }
 }
 
@@ -107,6 +133,7 @@ export class SourceNotPublicError extends SourceError {
 export interface RepositorySource {
   readonly isAuthenticated: boolean;
   readonly authMode: 'authenticated' | 'unauthenticated';
+  getQuotaSnapshot?(): GitHubQuotaSnapshot;
   search(query: string, perQuery: number, opts?: RequestOptions): Promise<Candidate[]>;
   repository(name: RepoName, opts?: RequestOptions): Promise<Candidate>;
   resolveCommitSha(name: RepoName, ref: string, opts?: RequestOptions): Promise<string>;

@@ -12,9 +12,11 @@ import { assessHealth, type ActivityFacts, type HealthSignals } from '../domain/
 import { parseRepoName, sanitizeGitRef } from '../domain/repo-name.ts';
 import { wrapUntrustedContent, type InjectionSignal } from '../domain/untrusted.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
+import { emitDeepQuotaPreflight } from './quota-preflight.ts';
 import {
   SourceRateLimitedError,
   type CiRunSummary,
+  type GitHubQuotaSnapshot,
   type RepositorySource,
   type TreeEntry,
 } from './ports/repository-source.ts';
@@ -65,6 +67,7 @@ export interface InspectRepoResult {
     runs: CiRunSummary[];
   };
   progressiveDisclosureHint?: string;
+  githubQuota?: GitHubQuotaSnapshot;
   gaps: string[];
   budget: CallBudgetSnapshot;
 }
@@ -111,9 +114,11 @@ async function runInspectRepo(
     return emptyResult(repo, requestedRef, 'budget_capped', budget, scope);
   }
 
+  const preflight = emitDeepQuotaPreflight(source, budget, scope, 'repo');
   budget.consumeDeepInspect();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
+  let anyRateLimited = false;
 
   try {
     const candidate = shortenDescription(
@@ -128,6 +133,7 @@ async function runInspectRepo(
           source.resolveCommitSha(repo, effectiveRef, opts),
         );
       } catch (err) {
+        if (err instanceof SourceRateLimitedError) anyRateLimited = true;
         scope.addGap(`Could not resolve pinned commit SHA for ${repo}@${effectiveRef}: ${safeMsg(err)}`);
       }
     }
@@ -168,6 +174,7 @@ async function runInspectRepo(
           })
           .catch((err) => {
             if (err instanceof SourceRateLimitedError) {
+              anyRateLimited = true;
               scope.addGap(`Activity lookup rate limited for ${repo}.`);
             } else {
               scope.addGap(`Activity lookup unavailable for ${repo}: ${safeMsg(err)}`);
@@ -187,6 +194,7 @@ async function runInspectRepo(
             }
           })
           .catch((err) => {
+            if (err instanceof SourceRateLimitedError) anyRateLimited = true;
             topLevelTreeStatus = err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
             scope.addGap(`Top-level tree unavailable for ${repo}: ${safeMsg(err)}`);
           }),
@@ -230,6 +238,7 @@ async function runInspectRepo(
                 };
               })
               .catch((err) => {
+                if (err instanceof SourceRateLimitedError) anyRateLimited = true;
                 readmeStatus =
                   err instanceof SourceRateLimitedError
                     ? 'rate_limited'
@@ -254,6 +263,7 @@ async function runInspectRepo(
             };
           })
           .catch((err) => {
+            if (err instanceof SourceRateLimitedError) anyRateLimited = true;
             ciRuns = {
               status: err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed',
               scopeNote: `CI run lookup unavailable: ${safeMsg(err)}`,
@@ -302,6 +312,7 @@ async function runInspectRepo(
             };
           }
         } catch (err) {
+          if (err instanceof SourceRateLimitedError) anyRateLimited = true;
           scope.addGap(`Auto-read of ${licensePath} failed for ${repo}: ${safeMsg(err)}`);
         }
       }
@@ -329,6 +340,10 @@ async function runInspectRepo(
         ? hintByStatus[readmeStatus]
         : undefined;
 
+    const quotaSnapshot = preflight.warned || anyRateLimited
+      ? source.getQuotaSnapshot?.()
+      : undefined;
+
     return {
       status: 'ok',
       repo,
@@ -348,13 +363,15 @@ async function runInspectRepo(
       readme: readmeBlock,
       ciRuns,
       ...(hint ? { progressiveDisclosureHint: hint } : {}),
+      ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
       gaps: scope.gaps,
       budget: budget.snapshotForCall(scope),
     };
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Failed to inspect ${repo}: ${safeMsg(error)}`);
-    return emptyResult(repo, requestedRef, status, budget, scope);
+    const quotaSnapshot = preflight.warned || status === 'rate_limited' ? source.getQuotaSnapshot?.() : undefined;
+    return emptyResult(repo, requestedRef, status, budget, scope, quotaSnapshot);
   } finally {
     clearTimeout(timer);
   }
@@ -366,6 +383,7 @@ function emptyResult(
   status: SourceStatus,
   budget: BudgetTracker,
   scope: CallScope,
+  githubQuota?: GitHubQuotaSnapshot,
 ): InspectRepoResult {
   return {
     status,
@@ -389,6 +407,7 @@ function emptyResult(
       runs: [],
     },
     progressiveDisclosureHint: 'Inspection did not complete; check gaps and retry with higher budget if needed.',
+    ...(githubQuota ? { githubQuota } : {}),
     gaps: scope.gaps,
     budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
   };
