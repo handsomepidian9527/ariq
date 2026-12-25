@@ -17,7 +17,7 @@ ARIQ is a **read-only** local MCP server designed to minimize risk when research
 
 The policy is enforced where GitHub responses enter ARIQ, so it covers repository search, code search, inspection, README and license reads, file reads, tree listings, activity, CI runs, and the experimental `ariq_discover`. There is no setting that turns it off.
 
-**Not in `v0.2.0-alpha.4` or earlier.** With those releases, a token that can read private repositories lets ARIQ return their contents. Use `ARIQ_ANONYMOUS=1`, or a token that can only read public repositories.
+**Since `v0.2.0-alpha.5`.** Earlier releases do not have this policy: with them, a token that can read private repositories lets ARIQ return their contents. Upgrade, or use `ARIQ_ANONYMOUS=1`, or a token that can only read public repositories.
 
 - **What counts as public:** GitHub must return `private: false`, and `visibility` must be `public` or absent. Private, internal, missing, unknown, or contradictory values are refused.
 - **Repository search:** `is:public` is added to every query, and each result is checked again. A non-public result is dropped without a count or notice. Results with missing or unrecognised flags are also dropped, but the search is reported as `partial` rather than empty.
