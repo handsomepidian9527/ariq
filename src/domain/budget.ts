@@ -208,7 +208,7 @@ export class BudgetTracker {
 
   isTimeExceeded(scope?: CallScope): boolean {
     if (this.activeDurationMs() >= this.limits.maxDurationMs) {
-      const gap = `Active research time budget reached (${this.limits.maxDurationMs}ms).`;
+      const gap = `Active research time budget reached (${this.limits.maxDurationMs}ms; ARIQ session budget cap, not a GitHub API rate limit).`;
       if (scope) scope.recordLimit('maxDurationMs', gap);
       else this.recordLimit('maxDurationMs', gap);
       return true;
@@ -219,7 +219,7 @@ export class BudgetTracker {
   canMakeRequest(count = 1, scope?: CallScope): boolean {
     if (this.isTimeExceeded(scope)) return false;
     if (this.requestsMade + count > this.limits.maxRequests) {
-      const gap = `Request budget reached (${this.requestsMade}/${this.limits.maxRequests}).`;
+      const gap = `Request budget reached (${this.requestsMade}/${this.limits.maxRequests}; ARIQ session budget cap, not a GitHub API rate limit).`;
       if (scope) scope.recordLimit('maxRequests', gap);
       else this.recordLimit('maxRequests', gap);
       return false;
