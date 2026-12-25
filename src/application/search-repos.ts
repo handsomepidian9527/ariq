@@ -257,16 +257,52 @@ async function runSearchRepos(
     }),
   );
 
+  let hasSkippedRelaxedLimit = false;
   if (input.relaxEmpty) {
     const tried = new Set(pending.map((p) => p.query.toLowerCase()));
     const retries: Array<{ index: number; query: string; droppedTerms: string[] }> = [];
+    let skippedByTime = 0;
+    let skippedByBudget = 0;
+    let skippedByCap = 0;
     for (const { index, query } of dispatchable) {
       // Only a completed search with zero hits qualifies; failed, limited, or partial searches never do.
       const shorter = queryOutcomes[index]?.status === 'empty' ? relaxQuery(query) : null;
       if (!shorter || !validateSearchQuery(shorter).allowed || tried.has(shorter.toLowerCase())) continue;
-      if (retries.length >= Math.min(MAX_RELAXED_QUERIES, budget.remainingRequests()) || budget.isTimeExceeded(scope)) break;
+      if (budget.isTimeExceeded(scope)) {
+        skippedByTime += 1;
+        tried.add(shorter.toLowerCase());
+        continue;
+      }
+      if (retries.length >= budget.remainingRequests()) {
+        if (retries.length >= MAX_RELAXED_QUERIES) {
+          skippedByCap += 1;
+        } else {
+          skippedByBudget += 1;
+          budget.canMakeRequest(retries.length + 1, scope);
+        }
+        tried.add(shorter.toLowerCase());
+        continue;
+      }
+      if (retries.length >= MAX_RELAXED_QUERIES) {
+        skippedByCap += 1;
+        tried.add(shorter.toLowerCase());
+        continue;
+      }
       tried.add(shorter.toLowerCase());
       retries.push({ index, query: shorter, droppedTerms: extractDroppedTerms(query) });
+    }
+    const skippedTotal = skippedByTime + skippedByBudget + skippedByCap;
+    if (skippedTotal > 0) {
+      const reasons: string[] = [];
+      if (skippedByBudget > 0) reasons.push('request budget exhausted');
+      if (skippedByTime > 0) reasons.push('active time budget reached');
+      if (skippedByCap > 0) reasons.push(`per-call retry cap of ${MAX_RELAXED_QUERIES} reached`);
+      scope.addGap(
+        `Skipped ${skippedTotal} eligible zero-hit broader retry(ies) without attempting them (${reasons.join('; ')}); unattempted retries are not evidence of zero results.`,
+      );
+    }
+    if (skippedByBudget > 0 || skippedByTime > 0) {
+      hasSkippedRelaxedLimit = true;
     }
     await Promise.all(
       retries.map(async ({ index, query, droppedTerms }) => {
@@ -352,9 +388,9 @@ async function runSearchRepos(
       : 'Search results are metadata summaries only (`search_summary`). Inspect top candidates with ariq_inspect_repo (summary/tree/license first) then ariq_read_file.'
     : undefined;
   const emitHostSuggestions = budget.shouldEmitHint('hostSearchSuggestions');
-  const hasFailureOrCap = completedOutcomes.some(
-    (q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status),
-  );
+  const hasFailureOrCap =
+    hasSkippedRelaxedLimit ||
+    completedOutcomes.some((q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status));
 
   return {
     depth: budget.depth,
