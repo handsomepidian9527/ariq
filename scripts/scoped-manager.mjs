@@ -378,10 +378,10 @@ export function parseManage(args) {
 
 function normalizeReceiptFiles(files) {
   if (!isPlainObject(files)) return null;
-  const out = {};
+  const out = Object.create(null);
   for (const [k, v] of Object.entries(files)) {
     const norm = k.replace(/\\/g, '/');
-    if (Object.hasOwn(out, norm)) return null;
+    if (norm in out) return null;
     out[norm] = v;
   }
   return out;

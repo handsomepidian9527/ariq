@@ -170,6 +170,13 @@ describe('host CLI output format-drift safe degradation', () => {
     expect(docCollide.skillInstalled).not.toBe('verified');
     expect(docCollide.localChecksOK).toBe(false);
 
+    // Unexpected __proto__ key in receipt must not be silently dropped
+    const protoReceiptText = `{"type":"ariq-scoped-v1","createdDirs":[],"host":"codex","scope":"project","node":${JSON.stringify(original.node)},"files":{${Object.entries(legacyFiles).map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',')},"__proto__":"bogus"},"runtimeHash":${JSON.stringify(original.runtimeHash)},"configHash":${JSON.stringify(original.configHash)},"configCreated":${JSON.stringify(original.configCreated)}}\n`;
+    fs.writeFileSync(receiptPath, protoReceiptText);
+    const docProto = await manage({ action: 'doctor', host: 'codex', scope: 'project', root });
+    expect(docProto.skillInstalled).not.toBe('verified');
+    expect(docProto.localChecksOK).toBe(false);
+
     // Restore non-colliding legacy backslash keys, verify update and uninstall succeed
     fs.writeFileSync(receiptPath, JSON.stringify({ ...original, files: legacyFiles }) + '\n');
     const upd = await manage({ action: 'update', host: 'codex', scope: 'project', root });
