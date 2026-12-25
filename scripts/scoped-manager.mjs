@@ -190,6 +190,136 @@ const HOST_VIEW_STAGES = {
 };
 
 /**
+ * Read-only, zero-secret inspection of effective GitHub credential resolution
+ * matching `src/infrastructure/github/token.ts` precedence.
+ * Never returns token values, never follows symlinks, never exposes absolute home paths,
+ * and does not execute `gh auth token`.
+ */
+export function inspectDoctorGithubAuth({
+  configEnv = null,
+  processEnv = process.env,
+  homeDir = os.homedir(),
+} = {}) {
+  const cfg = isPlainObject(configEnv) ? configEnv : {};
+  const proc = processEnv && typeof processEnv === 'object' ? processEnv : {};
+  const readVal = (key) => {
+    const raw = Object.hasOwn(cfg, key) ? cfg[key] : proc[key];
+    return typeof raw === 'string' ? raw.trim() : '';
+  };
+
+  const cfgAnon = cfg.ARIQ_ANONYMOUS === '1';
+  const procAnon = proc.ARIQ_ANONYMOUS === '1';
+  const forcedAnonymousBy = cfgAnon && procAnon
+    ? 'both'
+    : cfgAnon
+      ? 'mcp_config'
+      : procAnon
+        ? 'process_env'
+        : null;
+
+  const hasOwnToken = Boolean(readVal('ARIQ_GITHUB_TOKEN'));
+  const hasGithubToken = Boolean(readVal('GITHUB_TOKEN'));
+  const ghFallbackDisabled = readVal('ARIQ_NO_GH_TOKEN') === '1';
+
+  const xdgHome = readVal('XDG_CONFIG_HOME');
+  const tokenPath = xdgHome
+    ? path.join(xdgHome, 'ariq', 'token')
+    : homeDir
+      ? path.join(homeDir, '.config', 'ariq', 'token')
+      : null;
+  const tokenLabel = xdgHome ? 'file:$XDG_CONFIG_HOME/ariq/token' : 'file:~/.config/ariq/token';
+
+  let tokenFileStatus = 'absent';
+  if (tokenPath) {
+    try {
+      const st = fs.lstatSync(tokenPath);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        tokenFileStatus = 'symlink_or_non_regular';
+      } else {
+        const content = fs.readFileSync(tokenPath, 'utf8').trim();
+        tokenFileStatus = content ? 'present_non_empty' : 'present_empty';
+      }
+    } catch (err) {
+      const code = err && typeof err === 'object' ? err.code : undefined;
+      tokenFileStatus = code === 'ENOENT' || code === 'ENOTDIR' ? 'absent' : 'unreadable';
+    }
+  }
+
+  const presentSources = [];
+  if (hasOwnToken) presentSources.push('env:ARIQ_GITHUB_TOKEN');
+  if (tokenFileStatus === 'present_non_empty') presentSources.push(tokenLabel);
+  else if (tokenFileStatus === 'unreadable') presentSources.push('file_unreadable');
+  else if (tokenFileStatus === 'symlink_or_non_regular') presentSources.push('file_symlink_or_non_regular');
+  if (hasGithubToken) presentSources.push('env:GITHUB_TOKEN');
+
+  const envVarsPresent = {
+    ARIQ_ANONYMOUS: forcedAnonymousBy !== null,
+    ARIQ_NO_GH_TOKEN: ghFallbackDisabled,
+    ARIQ_GITHUB_TOKEN: hasOwnToken,
+    GITHUB_TOKEN: hasGithubToken,
+  };
+
+  if (forcedAnonymousBy !== null) {
+    return {
+      mode: 'anonymous',
+      anonymous: true,
+      forcedAnonymousBy,
+      credentialSource: 'none',
+      ghFallbackDisabled,
+      envVarsPresent,
+      tokenFilePresent: tokenFileStatus === 'present_non_empty',
+      shadowedCredentialSources: presentSources,
+      note:
+        presentSources.length > 0
+          ? 'ARIQ_ANONYMOUS=1 skips all credential discovery, shadowing configured token source(s). Remove ARIQ_ANONYMOUS=1 and restart the host to use a token.'
+          : 'ARIQ_ANONYMOUS=1 forces anonymous mode (60 core req/hr per IP, 10 search req/min).',
+    };
+  }
+
+  let mode = 'unauthenticated_or_gh_fallback';
+  let credentialSource = 'gh_cli_fallback_unchecked';
+  let note =
+    'No env/file token detected; ARIQ may fall back to `gh auth token` at runtime (not executed by doctor). Prefer a public-only read-only Fine-grained PAT or set ARIQ_ANONYMOUS=1.';
+  if (hasOwnToken) {
+    mode = 'authenticated';
+    credentialSource = 'env:ARIQ_GITHUB_TOKEN';
+    note = 'Configured via ARIQ_GITHUB_TOKEN (value not inspected or logged). Restart the host after changing credentials.';
+  } else if (tokenFileStatus === 'present_non_empty') {
+    mode = 'authenticated';
+    credentialSource = tokenLabel;
+    note = `Configured via ${tokenLabel} (value not inspected or logged). Restart the host after changing credentials.`;
+  } else if (tokenFileStatus === 'unreadable') {
+    mode = 'error';
+    credentialSource = 'file_unreadable';
+    note = `Token file (${tokenLabel}) exists but cannot be read; check permissions.`;
+  } else if (tokenFileStatus === 'symlink_or_non_regular') {
+    mode = 'unverified';
+    credentialSource = 'file_symlink_or_non_regular';
+    note = `Token file (${tokenLabel}) is a symlink or non-regular file; doctor did not read it.`;
+  } else if (hasGithubToken) {
+    mode = 'authenticated';
+    credentialSource = 'env:GITHUB_TOKEN';
+    note = 'Configured via GITHUB_TOKEN (value not inspected or logged). Restart the host after changing credentials.';
+  } else if (ghFallbackDisabled) {
+    mode = 'anonymous';
+    credentialSource = 'none';
+    note = 'No env/file token detected and ARIQ_NO_GH_TOKEN=1 disables gh fallback; running anonymously.';
+  }
+
+  return {
+    mode,
+    anonymous: credentialSource === 'none',
+    forcedAnonymousBy: null,
+    credentialSource,
+    ghFallbackDisabled,
+    envVarsPresent,
+    tokenFilePresent: tokenFileStatus === 'present_non_empty',
+    shadowedCredentialSources: [],
+    note,
+  };
+}
+
+/**
  * Separates what each check can prove. A later stage is never inferred from an earlier one,
  * and doctor's own bundle probe (`localBundleProbe`) says nothing about the host.
  */
@@ -425,6 +555,11 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
       hostConversationVerified: 'not_tested',
       effectiveHostView: 'not_tested',
       configSource: 'selected scope only',
+      githubAuth: inspectDoctorGithubAuth({
+        configEnv: isPlainObject(oldEntry) ? oldEntry.env : null,
+        processEnv: process.env,
+        homeDir: scope === 'user' ? root : os.homedir(),
+      }),
       smoke: null,
     };
     // Never execute an unverified, outdated, or foreign runtime just because config points at it.

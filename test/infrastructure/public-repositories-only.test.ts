@@ -222,7 +222,8 @@ describe('public repositories only, in the GitHub source', () => {
   ];
 
   it('covers every method that takes a repository', () => {
-    const helpers = ['constructor', 'isAuthenticated', 'authMode', 'search', 'fetchPublicRepository', 'repoRequest', 'releaseIfPublic',
+    const helpers = ['constructor', 'isAuthenticated', 'authMode', 'getQuotaSnapshot', 'classifyQuotaBucket', 'recordQuotaHeaders',
+      'search', 'fetchPublicRepository', 'repoRequest', 'releaseIfPublic',
       'requestWithoutToken', 'treePathFallback', 'request', 'accept', 'send', 'readLimit', 'extractResetDate'];
     const listed = Object.getOwnPropertyNames(GitHubRestSource.prototype).filter((name) => !helpers.includes(name));
     expect(listed.sort()).toEqual(methods.map(([name]) => name).sort());

@@ -8,7 +8,8 @@ import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
 import { parseRepoName, sanitizeGitRef } from '../domain/repo-name.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
-import { SourceRateLimitedError, type CodeSearchMatch, type RepositorySource } from './ports/repository-source.ts';
+import { emitDeepQuotaPreflight } from './quota-preflight.ts';
+import { SourceRateLimitedError, type CodeSearchMatch, type GitHubQuotaSnapshot, type RepositorySource } from './ports/repository-source.ts';
 
 export interface SearchCodeResult {
   status: SourceStatus;
@@ -21,6 +22,7 @@ export interface SearchCodeResult {
   matches: CodeSearchMatch[];
   totalCount: number;
   note?: string;
+  githubQuota?: GitHubQuotaSnapshot;
   gaps: string[];
   budget: CallBudgetSnapshot;
 }
@@ -89,6 +91,7 @@ async function runSearchCode(
     };
   }
 
+  const preflight = emitDeepQuotaPreflight(source, budget, scope, 'code_search');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
   try {
@@ -119,6 +122,7 @@ async function runSearchCode(
         : res.matches.length === 0
           ? 'empty'
           : 'ok';
+    const quotaSnapshot = preflight.warned ? source.getQuotaSnapshot?.() : undefined;
     return {
       status,
       repo,
@@ -131,13 +135,15 @@ async function runSearchCode(
       note: res.mode === 'github_code_search'
         ? 'Default-branch index only, not a search at verificationRef. Read the candidate path with ariq_read_file at verificationRef before citing it. An empty index result does not establish absence at that commit.'
         : res.note ?? 'Pinned paths only; no file contents were searched.',
+      ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
       gaps: scope.gaps,
       budget: budget.snapshotForCall(scope, { includeSessionGaps: status !== 'ok' && status !== 'empty' }),
     };
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Code search failed for ${repo}: ${error instanceof Error ? error.message : 'error'}`);
-    return { status, repo, pinnedCommitSha: null, mode: 'none', matches: [], totalCount: 0, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
+    const quotaSnapshot = status === 'rate_limited' ? source.getQuotaSnapshot?.() : undefined;
+    return { status, repo, pinnedCommitSha: null, mode: 'none', matches: [], totalCount: 0, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
   } finally {
     clearTimeout(timer);
   }

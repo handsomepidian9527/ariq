@@ -15,7 +15,8 @@ import {
 import { parseRepoName, sanitizeGitRef, sanitizeRepoPath } from '../domain/repo-name.ts';
 import { wrapUntrustedContent, type InjectionSignal } from '../domain/untrusted.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
-import { SourceRateLimitedError, type RepositorySource } from './ports/repository-source.ts';
+import { emitDeepQuotaPreflight } from './quota-preflight.ts';
+import { SourceRateLimitedError, type GitHubQuotaSnapshot, type RepositorySource } from './ports/repository-source.ts';
 
 export interface ReadFileResult {
   status: SourceStatus;
@@ -36,6 +37,7 @@ export interface ReadFileResult {
   hasSuspiciousInstructions?: boolean;
   injectionSignals?: InjectionSignal[];
   secretsRedacted?: boolean;
+  githubQuota?: GitHubQuotaSnapshot;
   gaps: string[];
   callExceededReasons?: string[];
   budget: CallBudgetSnapshot;
@@ -125,6 +127,7 @@ async function runReadFile(
     };
   }
 
+  const preflight = emitDeepQuotaPreflight(source, budget, scope, 'repo');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
   try {
@@ -279,6 +282,7 @@ async function runReadFile(
     }
     const note = noteParts.length > 0 ? noteParts.join(' ') : undefined;
 
+    const quotaSnapshot = preflight.warned ? source.getQuotaSnapshot?.() : undefined;
     return {
       status: 'ok',
       repo,
@@ -300,6 +304,7 @@ async function runReadFile(
       hasSuspiciousInstructions: wrapped.hasSuspiciousInstructions,
       injectionSignals: wrapped.injectionSignals,
       secretsRedacted: wrapped.secretsRedacted,
+      ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
       gaps: scope.gaps,
       callExceededReasons: scope.exceededReasons,
       budget: budget.snapshotForCall(scope),
@@ -307,6 +312,7 @@ async function runReadFile(
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Failed to read ${repo}:${repoPath}: ${error instanceof Error ? error.message : 'error'}`);
+    const quotaSnapshot = status === 'rate_limited' ? source.getQuotaSnapshot?.() : undefined;
     return {
       status,
       repo,
@@ -315,6 +321,7 @@ async function runReadFile(
       permalink: null,
       evidenceType: 'unknown',
       content: null,
+      ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
       gaps: scope.gaps,
       callExceededReasons: scope.exceededReasons,
       budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),

@@ -19,6 +19,9 @@ import {
   type CiRunSummary,
   type CodeSearchResponse,
   type FileContent,
+  type GitHubQuotaSnapshot,
+  type QuotaBucketKey,
+  type QuotaBucketState,
   type RepositorySource,
   type RequestOptions,
   type TreeEntry,
@@ -126,6 +129,7 @@ export class GitHubRestSource implements RepositorySource {
   private readonly concurrency: Concurrency;
   private readonly userAgent: string;
   private anonymousPausedUntil = 0;
+  private readonly quotaBuckets: Partial<Record<QuotaBucketKey, QuotaBucketState>> = {};
   /**
    * Repository confirmed earlier in the same tool call, which is identified by its abort signal. It only
    * saves asking twice before a read; what a read may release never depends on it.
@@ -152,6 +156,54 @@ export class GitHubRestSource implements RepositorySource {
 
   get authMode(): 'authenticated' | 'unauthenticated' {
     return this.token !== null ? 'authenticated' : 'unauthenticated';
+  }
+
+  getQuotaSnapshot(): GitHubQuotaSnapshot {
+    const buckets: Partial<Record<QuotaBucketKey, QuotaBucketState>> = {};
+    for (const [k, v] of Object.entries(this.quotaBuckets) as Array<[QuotaBucketKey, QuotaBucketState]>) {
+      buckets[k] = { ...v };
+    }
+    return { authMode: this.authMode, buckets };
+  }
+
+  private classifyQuotaBucket(path: string, sentWithToken: boolean, resourceHeader: string | null): QuotaBucketKey {
+    const cleanPath = path.split('?')[0] ?? path;
+    const resource = resourceHeader?.trim().toLowerCase() ?? '';
+    if (sentWithToken) {
+      if (resource === 'code_search' || cleanPath === '/search/code') return 'authenticated_code_search';
+      if (resource === 'search' || cleanPath.startsWith('/search/')) return 'authenticated_search';
+      return 'authenticated_core';
+    }
+    if (resource === 'search' || cleanPath.startsWith('/search/')) return 'anonymous_search';
+    return 'anonymous_core';
+  }
+
+  private recordQuotaHeaders(path: string, sentWithToken: boolean, response: Response): QuotaBucketKey | null {
+    const parseIntHeader = (name: string): number | null => {
+      const raw = response.headers.get(name);
+      if (raw === null || raw.trim() === '') return null;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+    };
+    const limit = parseIntHeader('x-ratelimit-limit');
+    const remaining = parseIntHeader('x-ratelimit-remaining');
+    const used = parseIntHeader('x-ratelimit-used');
+    const resetEpoch = parseIntHeader('x-ratelimit-reset');
+    const resourceHeader = response.headers.get('x-ratelimit-resource');
+    if (limit === null && remaining === null && used === null && resetEpoch === null && !resourceHeader) {
+      return null;
+    }
+    const bucket = this.classifyQuotaBucket(path, sentWithToken, resourceHeader);
+    const prev = this.quotaBuckets[bucket];
+    this.quotaBuckets[bucket] = {
+      limit: limit ?? prev?.limit ?? null,
+      remaining: remaining ?? prev?.remaining ?? null,
+      used: used ?? prev?.used ?? null,
+      resetAt: resetEpoch && resetEpoch > 0 ? new Date(resetEpoch * 1000).toISOString() : (prev?.resetAt ?? null),
+      observedAt: new Date(this.clock.now()).toISOString(),
+      ...(prev?.secondaryLimitedUntil ? { secondaryLimitedUntil: prev.secondaryLimitedUntil } : {}),
+    };
+    return bucket;
   }
 
   async search(query: string, perQuery: number, opts?: RequestOptions): Promise<Candidate[]> {
@@ -247,12 +299,24 @@ export class GitHubRestSource implements RepositorySource {
     if (!this.isAuthenticated || this.clock.now() < this.anonymousPausedUntil) return null;
     const response = await this.send(path, { ...opts, withoutToken: true });
     const limit = await this.readLimit(response);
-    if (limit?.secondary) throw rateLimitError(limit.resetAt);
+    const bucket = this.classifyQuotaBucket(path, false, response.headers.get('x-ratelimit-resource'));
+    if (limit?.secondary) {
+      const existing = this.quotaBuckets[bucket];
+      this.quotaBuckets[bucket] = {
+        limit: existing?.limit ?? null,
+        remaining: existing?.remaining ?? null,
+        used: existing?.used ?? null,
+        resetAt: existing?.resetAt ?? null,
+        observedAt: new Date(this.clock.now()).toISOString(),
+        secondaryLimitedUntil: limit.resetAt?.toISOString() ?? null,
+      };
+      throw rateLimitError(limit.resetAt, { kind: 'secondary', bucket });
+    }
     if (response.headers.get('x-ratelimit-remaining') === '0') {
       this.anonymousPausedUntil = this.extractResetDate(response)?.getTime() ?? this.clock.now() + DEFAULT_LIMIT_WAIT_MS;
       if (limit) return null;
     }
-    if (limit) throw rateLimitError(limit.resetAt);
+    if (limit) throw rateLimitError(limit.resetAt, { kind: 'primary', bucket });
     return this.accept(response, path, opts);
   }
 
@@ -553,6 +617,7 @@ export class GitHubRestSource implements RepositorySource {
     path: string,
     opts: RequestInitOptions = {},
   ): Promise<Response> {
+    const sentWithToken = Boolean(this.token);
     let response = await this.send(path, opts);
     let limit = await this.readLimit(response);
     if (limit) {
@@ -562,7 +627,21 @@ export class GitHubRestSource implements RepositorySource {
         response = await this.send(path, opts);
         limit = await this.readLimit(response);
       }
-      if (limit) throw rateLimitError(limit.resetAt);
+      if (limit) {
+        const bucket = this.classifyQuotaBucket(path, sentWithToken, response.headers.get('x-ratelimit-resource'));
+        if (limit.secondary) {
+          const existing = this.quotaBuckets[bucket];
+          this.quotaBuckets[bucket] = {
+            limit: existing?.limit ?? null,
+            remaining: existing?.remaining ?? null,
+            used: existing?.used ?? null,
+            resetAt: existing?.resetAt ?? null,
+            observedAt: new Date(this.clock.now()).toISOString(),
+            secondaryLimitedUntil: limit.resetAt?.toISOString() ?? null,
+          };
+        }
+        throw rateLimitError(limit.resetAt, { kind: limit.secondary ? 'secondary' : 'primary', bucket });
+      }
     }
 
     return this.accept(response, path, opts);
@@ -598,10 +677,12 @@ export class GitHubRestSource implements RepositorySource {
 
       opts.onHttpRequest?.();
       try {
-        return await this.fetchFn(targetUrl.toString(), {
+        const res = await this.fetchFn(targetUrl.toString(), {
           headers,
           signal: opts.signal,
         });
+        this.recordQuotaHeaders(path, Boolean(this.token && !opts.withoutToken), res);
+        return res;
       } catch (err) {
         // Never propagate raw fetch errors that could embed request headers/tokens.
         const isAbort = err instanceof Error && err.name === 'AbortError';
@@ -647,8 +728,18 @@ export class GitHubRestSource implements RepositorySource {
   }
 }
 
-function rateLimitError(resetAt: Date | null): SourceRateLimitedError {
-  return new SourceRateLimitedError(resetAt, `GitHub rate limit reached${resetAt ? `; resets at ${resetAt.toISOString()}` : ''}`);
+function rateLimitError(
+  resetAt: Date | null,
+  opts?: { kind?: 'primary' | 'secondary'; bucket?: QuotaBucketKey },
+): SourceRateLimitedError {
+  const kind = opts?.kind ?? 'primary';
+  const bucketLabel = opts?.bucket ? ` (${opts.bucket})` : '';
+  const resetText = resetAt ? `; resets at ${resetAt.toISOString()}` : '';
+  const message =
+    kind === 'secondary'
+      ? `GitHub secondary rate limit reached${bucketLabel}${resetText}. ARIQ will not switch tokens to bypass secondary limits.`
+      : `GitHub rate limit reached${bucketLabel}${resetText} (GitHub API quota, not an ARIQ session budget cap).`;
+  return new SourceRateLimitedError(resetAt, message, opts);
 }
 
 /** Parser errors quote the response body, so they are replaced before they can reach a caller. */
