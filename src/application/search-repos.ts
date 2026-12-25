@@ -5,6 +5,7 @@
 
 import { MAX_DEMOTED_LISTED, mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
+import { createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
@@ -119,19 +120,20 @@ export interface SearchReposResult {
   queryOutcomes: QueryOutcome[];
   gaps: string[];
   hostSearchSuggestions?: string[];
+  continuation?: ContinuationCheckpoint;
   budget: CallBudgetSnapshot;
 }
 
 export async function searchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean },
+  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean; sessionId?: string },
 ): Promise<SearchReposResult> {
   return deps.budget.withActiveSpan(() => runSearchRepos(deps, input));
 }
 
 async function runSearchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean },
+  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean; sessionId?: string },
 ): Promise<SearchReposResult> {
   const { source, budget } = deps;
   const scope = budget.beginCall();
@@ -355,6 +357,23 @@ async function runSearchRepos(
   const hasFailureOrCap = completedOutcomes.some(
     (q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status),
   );
+  const remainingQueries = completedOutcomes
+    .filter((q) => q.status === 'rate_limited' || q.status === 'budget_capped')
+    .map((q) => q.query);
+  const completedQueries = completedOutcomes
+    .filter((q) => q.status === 'ok' || q.status === 'empty' || q.status === 'partial')
+    .map((q) => q.query);
+  const rateLimitedOutcome = completedOutcomes.find((q) => q.status === 'rate_limited');
+  const continuation = remainingQueries.length > 0
+    ? createContinuationCheckpoint({
+        reason: rateLimitedOutcome ? 'github_rate_limit' : 'ariq_session_budget',
+        ...(rateLimitedOutcome?.resetAt ? { retryAfter: rateLimitedOutcome.resetAt } : {}),
+        sessionId: input.sessionId,
+        depth: budget.depth,
+        ...(completedQueries.length > 0 ? { completed: { queries: completedQueries } } : {}),
+        remaining: { tool: 'ariq_search_repos', queries: remainingQueries },
+      })
+    : undefined;
 
   return {
     depth: budget.depth,
@@ -365,6 +384,7 @@ async function runSearchRepos(
     candidateStats: stats,
     queryOutcomes: completedOutcomes,
     gaps: scope.gaps,
+    ...(continuation ? { continuation } : {}),
     ...(emitHostSuggestions
       ? {
           hostSearchSuggestions: [

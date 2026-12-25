@@ -7,6 +7,7 @@
 
 import { shortenDescription, type Candidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot, CallScope } from '../domain/budget.ts';
+import { createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
 import { buildPermalink, type EvidenceType, type SourceStatus } from '../domain/evidence.ts';
 import { assessHealth, type ActivityFacts, type HealthSignals } from '../domain/health.ts';
 import { parseRepoName, sanitizeGitRef } from '../domain/repo-name.ts';
@@ -63,6 +64,7 @@ export interface InspectRepoResult {
     runs: CiRunSummary[];
   };
   progressiveDisclosureHint?: string;
+  continuation?: ContinuationCheckpoint;
   gaps: string[];
   budget: CallBudgetSnapshot;
 }
@@ -75,6 +77,7 @@ export async function inspectRepo(
     includeCi?: boolean;
     readmeMode?: ReadmeMode;
     includeReadme?: boolean;
+    sessionId?: string;
   },
 ): Promise<InspectRepoResult> {
   return deps.budget.withActiveSpan(() => runInspectRepo(deps, input));
@@ -88,6 +91,7 @@ async function runInspectRepo(
     includeCi?: boolean;
     readmeMode?: ReadmeMode;
     includeReadme?: boolean;
+    sessionId?: string;
   },
 ): Promise<InspectRepoResult> {
   const { source, budget } = deps;
@@ -102,11 +106,23 @@ async function runInspectRepo(
     scope.addGap(
       'Deep inspection skipped because depth="quick" allows 0 deep inspections. Pass depth="standard" or depth="deep".',
     );
-    return emptyResult(repo, requestedRef, 'budget_capped', budget, scope);
+    const continuation = createContinuationCheckpoint({
+      reason: 'ariq_session_budget',
+      sessionId: input.sessionId,
+      depth: budget.depth,
+      remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef },
+    });
+    return emptyResult(repo, requestedRef, 'budget_capped', budget, scope, continuation);
   }
 
   if (!budget.canDeepInspect(scope) || !budget.canMakeRequest(1, scope)) {
-    return emptyResult(repo, requestedRef, 'budget_capped', budget, scope);
+    const continuation = createContinuationCheckpoint({
+      reason: 'ariq_session_budget',
+      sessionId: input.sessionId,
+      depth: budget.depth,
+      remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef },
+    });
+    return emptyResult(repo, requestedRef, 'budget_capped', budget, scope, continuation);
   }
 
   budget.consumeDeepInspect();
@@ -297,6 +313,24 @@ async function runInspectRepo(
         : `README omitted for progressive disclosure (readmeMode="none"). Use ariq_read_file on "${readmePath ?? 'README.md'}" (or specific source files) with ref="${refForRead}" only if needed.`
       : undefined;
 
+    const subInterrupted =
+      (topLevelTreeStatus as SourceStatus) === 'rate_limited' ||
+      (topLevelTreeStatus as SourceStatus) === 'budget_capped' ||
+      (ciRuns.status as SourceStatus) === 'rate_limited' ||
+      (ciRuns.status as SourceStatus) === 'budget_capped';
+    const subRateLimited =
+      (topLevelTreeStatus as SourceStatus) === 'rate_limited' ||
+      (ciRuns.status as SourceStatus) === 'rate_limited';
+    const continuation = subInterrupted
+      ? createContinuationCheckpoint({
+          reason: subRateLimited ? 'github_rate_limit' : 'ariq_session_budget',
+          sessionId: input.sessionId,
+          depth: budget.depth,
+          completed: { repo, ...(pinnedSha ? { pinnedCommitSha: pinnedSha } : {}) },
+          remaining: { tool: 'ariq_inspect_repo', repo, ref: pinnedSha ?? effectiveRef },
+        })
+      : undefined;
+
     return {
       status: 'ok',
       repo,
@@ -315,13 +349,23 @@ async function runInspectRepo(
       readme: readmeBlock,
       ciRuns,
       ...(hint ? { progressiveDisclosureHint: hint } : {}),
+      ...(continuation ? { continuation } : {}),
       gaps: scope.gaps,
       budget: budget.snapshotForCall(scope),
     };
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Failed to inspect ${repo}: ${safeMsg(error)}`);
-    return emptyResult(repo, requestedRef, status, budget, scope);
+    const continuation = status === 'rate_limited' || status === 'budget_capped'
+      ? createContinuationCheckpoint({
+          reason: status === 'rate_limited' ? 'github_rate_limit' : 'ariq_session_budget',
+          ...(error instanceof SourceRateLimitedError && error.resetAt ? { retryAfter: error.resetAt.toISOString() } : {}),
+          sessionId: input.sessionId,
+          depth: budget.depth,
+          remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef },
+        })
+      : undefined;
+    return emptyResult(repo, requestedRef, status, budget, scope, continuation);
   } finally {
     clearTimeout(timer);
   }
@@ -333,6 +377,7 @@ function emptyResult(
   status: SourceStatus,
   budget: BudgetTracker,
   scope: CallScope,
+  continuation?: ContinuationCheckpoint,
 ): InspectRepoResult {
   return {
     status,
@@ -356,6 +401,7 @@ function emptyResult(
       runs: [],
     },
     progressiveDisclosureHint: 'Inspection did not complete; check gaps and retry with higher budget if needed.',
+    ...(continuation ? { continuation } : {}),
     gaps: scope.gaps,
     budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
   };
