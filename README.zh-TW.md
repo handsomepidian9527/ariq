@@ -257,7 +257,7 @@ npm run uninstall:codex -- --target /path/to/your-project
 
 - **政策層手動觸發：** `ariq` Skill 透過 `disable-model-invocation: true`（Claude Code）、`allow_implicit_invocation: false`（Codex）與手動規則（Antigravity）約束。這屬於宿主政策而非身分驗證，請勿將 stdio 伺服器公開為共享網路服務。
 - **唯讀與無持久紀錄：** 不 clone、不安裝、不執行、不 fork，亦不自動寫入歷史或快取。`ariq_explore` 僅在記憶體保存最多 24 個工作階段，30 分鐘閒置即清除。
-- **只處理公開 repo：** 即使你的 Token 讀得到私有（private）或內部（internal）repo，ARIQ 也不會回傳；GitHub 沒有確認為公開的 repo 一律拒絕。讀取內容時先不使用 Token；GitHub 匿名額度用完後才改用 Token，並多做公開確認，計入工作階段預算。細節與限制請見 [SECURITY.md](./SECURITY.md#public-repositories-only)。
+- **只處理公開 repo：** 即使你的 Token 讀得到私有（private）或內部（internal）repo，ARIQ 也不會回傳；GitHub 沒有確認為公開的 repo 一律拒絕。讀取內容時先不使用 Token；若你有設定 Token，GitHub 匿名額度用完後才會改用，並多做公開確認，計入工作階段預算。細節與限制請見 [SECURITY.md](./SECURITY.md#public-repositories-only)。
 - **隱私過濾與 SSRF 白名單：** 阻擋本機路徑、Email、私有 IP／localhost、疑似密鑰與過長對話內容；網路請求僅限 `https://api.github.com`。
 - **不可信外部內容：** 外部 README 與檔案內容皆包裹在 `<<<UNTRUSTED_EXTERNAL_DATA ...>>>` 邊界內，並執行 prompt injection 訊號偵測與保行號遮罩。
 - **Token 成本誠實聲明：** `quick` 模式、`readmeMode="none"`、`outputMode="receipt"` 與精簡工具描述確實降低了不必要的傳輸負擔，**但 ARIQ 尚未證明相較原生 AI 宿主能節省端對端總 Token 用量**，請在你的實際宿主與任務上自行量測。
@@ -288,7 +288,7 @@ npm run uninstall:codex -- --target /path/to/your-project
 | Codex project `doctor --host-cli` 回傳 `2` | Codex 對未信任專案會忽略 `.codex/config.toml` | 請在 Codex CLI 內信任該專案，或改用 `--scope user`。 |
 | `Antigravity MCP configuration is user-scoped` | 傳入 `--host antigravity --scope project` | MCP 註冊請明確改用 `--host antigravity --scope user`，或僅用 `npm run install:agy` 安裝專案 Skill。 |
 | GitHub 回傳 `rate_limited` | 匿名 GitHub REST API 配額用盡 | 稍後重試，或提供唯讀公開 Token（`ARIQ_GITHUB_TOKEN` / `gh auth login`，並移除 `ARIQ_ANONYMOUS=1`）。 |
-| `Repository not available: it was not found, or GitHub did not confirm that it is public` | 名稱拼錯，或該 repo 為私有或內部 | 請檢查名稱。ARIQ 只讀取公開 repo，也不會說明是哪一種情況。 |
+| `Repository not available: it was not found, or GitHub did not confirm that it is public` | 名稱拼錯、該 repo 為私有或內部，或 GitHub 回傳的可見性資訊缺漏或矛盾 | 請檢查名稱。ARIQ 只讀取公開 repo，也不會說明是哪一種情況。 |
 | 殘留 `.ariq-scoped-manager.lock` | 前次安裝／更新異常中斷或被 `SIGKILL` | 確認無執行中的 `ariq` 程序並檢查目標檔案後，手動移除 lock 檔。 |
 | 直接對解壓 `.tgz` 跑 `node scripts/demo.mjs` 失敗 | `demo.mjs` 引用未隨 `.tgz` 打包的 `@modelcontextprotocol/sdk` | 改執行零相依的 `node scripts/explore.mjs`，或在原始碼 clone 執行 `npm ci` 後再跑 `npm run demo`。 |
 

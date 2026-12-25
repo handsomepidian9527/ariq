@@ -291,6 +291,9 @@ describe.each(CHANGES)('a public repository that turns %s', (_label, next) => {
         const { source } = world(PUBLIC, { quotaUsedUp, next, from });
         const [text] = await callTools(source, [call]);
         expect(text, `${call[0]} from request ${from}`).not.toMatch(/CANARY/i);
+        // An inspection may keep what it read while the repository was still public. The other tools release one
+        // read, and the change comes no later than the last request, so not even earlier public text may appear.
+        if (call[0] !== 'ariq_inspect_repo') expect(text, `${call[0]} from request ${from}`).not.toContain('text-from-public-days');
       }
     }
   });
@@ -323,6 +326,24 @@ describe('token use and request budget', () => {
     expect(requests).toHaveLength(4); // plus the one anonymous attempt that showed the quota is used up
     await source.tree(REPO, SHA, true);
     expect(requests).toHaveLength(7); // confirmed again, and no second anonymous attempt
+  });
+
+  it.each<[string, number, number]>([
+    ['ariq_inspect_repo', 6, 11], ['ariq_list_tree', 2, 5], ['ariq_read_file', 2, 5], ['ariq_search_code', 3, 5],
+    ['ariq_list_tree@sha', 1, 3], ['ariq_read_file@sha', 1, 3], ['ariq_search_code@sha', 3, 3],
+  ])('%s costs what SECURITY.md says: %i, or %i with the quota used up', async (label, left, usedUp) => {
+    const [name, atSha] = label.split('@') as [string, string?];
+    const call: [string, Record<string, unknown>] = [name, {
+      repo: REPO, ...(atSha ? { ref: SHA } : {}), ...(name === 'ariq_read_file' ? { path: 'a.ts' } : {}), ...(name === 'ariq_search_code' ? { query: 'csv' } : {}),
+    }];
+    const plain = world({ ...PUBLIC, license: { spdx_id: 'MIT' } });
+    await callTools(plain.source, [call]);
+    expect(plain.requests).toHaveLength(left);
+    const limited = world({ ...PUBLIC, license: { spdx_id: 'MIT' } }, { quotaUsedUp: true });
+    await limited.source.tree(REPO, SHA, true); // discovers that the quota is used up
+    limited.requests.length = 0;
+    await callTools(limited.source, [call]);
+    expect(limited.requests).toHaveLength(usedUp);
   });
 
   it('stops using the token once the anonymous quota is back', async () => {
