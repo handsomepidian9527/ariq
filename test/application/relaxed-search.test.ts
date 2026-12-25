@@ -55,7 +55,7 @@ function arrange(limitFrom = Infinity) {
       const words = q.split(/\s+/).filter((w) => !w.includes(':'));
       const items = repos
         .filter((r) => words.every((w) => r.description.includes(w)))
-        .map((r) => ({ ...r, html_url: `https://github.com/${r.full_name}`, stargazers_count: 1, created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] }));
+        .map((r) => ({ ...r, html_url: `https://github.com/${r.full_name}`, stargazers_count: 1, private: false, visibility: 'public', created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] }));
       return Response.json({ incomplete_results: false, items });
     },
   });
@@ -132,7 +132,7 @@ describe('bounded relaxation of zero-hit repository queries', () => {
       version: 'fixture',
       fetch: async (url) => {
         urls.push(new URL(String(url)));
-        const items = urls.length === 1 ? [] : names.map((full_name, i) => ({ full_name, description: text[i], html_url: `https://github.com/${full_name}`, stargazers_count: 9 - i, created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] }));
+        const items = urls.length === 1 ? [] : names.map((full_name, i) => ({ full_name, description: text[i], html_url: `https://github.com/${full_name}`, stargazers_count: 9 - i, private: false, visibility: 'public', created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] }));
         return Response.json({ incomplete_results: false, items });
       },
     });
@@ -146,7 +146,7 @@ describe('bounded relaxation of zero-hit repository queries', () => {
   it('keeps the page when one result has a legacy or unreadable owner name', async () => {
     const page = (names: string[]) => new GitHubRestSource({
       version: 'fixture',
-      fetch: async () => Response.json({ incomplete_results: false, items: names.map((full_name) => ({ full_name, description: 'git pre commit hook', html_url: `https://github.com/${full_name}`, stargazers_count: 1, created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] })) }),
+      fetch: async () => Response.json({ incomplete_results: false, items: names.map((full_name) => ({ full_name, description: 'git pre commit hook', html_url: `https://github.com/${full_name}`, stargazers_count: 1, private: false, visibility: 'public', created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] })) }),
     });
     const legacy = await searchRepos({ source: page(['good/one', 'bk201-/two']), budget: standard() }, { queries: ['git pre commit'] });
     expect(legacy.queryOutcomes[0]).toMatchObject({ status: 'ok', resultCount: 2 });
@@ -325,7 +325,7 @@ describe('bounded relaxation of zero-hit repository queries', () => {
       version: 'fixture',
       fetch: async (url) => {
         const q = new URL(String(url)).searchParams.get('q')!;
-        if (q === 'epsilon zeta eta') {
+        if (q === 'epsilon zeta eta is:public') {
           return Response.json({ message: 'API rate limit exceeded' }, { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
         }
         return Response.json({ incomplete_results: false, items: [] });

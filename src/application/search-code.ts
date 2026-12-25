@@ -58,6 +58,24 @@ async function runSearchCode(
     };
   }
 
+  // GitHub combines several repo:/org:/user: scopes, so one in the query would search outside this repository,
+  // including non-public ones. Rejected before any request; quoted text is a literal and stays allowed.
+  if (/(?:^|[\s(])-?(?:repo|org|user|enterprise):/i.test(check.sanitizedQuery.replace(/"[^"]*"/g, '""'))) {
+    const note = 'Code search covers only the given repository. Remove repo:, org:, user: or enterprise: from the query.';
+    scope.addGap(note);
+    return {
+      status: 'privacy_rejected',
+      repo,
+      pinnedCommitSha: null,
+      mode: 'none',
+      matches: [],
+      totalCount: 0,
+      note,
+      gaps: scope.gaps,
+      budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
+    };
+  }
+
   if (!budget.canMakeRequest(1, scope)) {
     return {
       status: 'budget_capped',

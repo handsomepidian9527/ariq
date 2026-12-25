@@ -3,11 +3,17 @@
  * Strict allowlist (`https://api.github.com`), works unauthenticated by default,
  * checks file size before fetching raw blobs, never leaks tokens in errors,
  * and reports every real HTTP call via `onHttpRequest`.
+ *
+ * Public repositories only, fail closed. Repository objects are checked by their own visibility
+ * flags. Other endpoints carry no flags, so `repoRequest()` first requires confirmation: free when
+ * anonymous (GitHub serves anonymous callers public repositories only) or recently confirmed,
+ * otherwise one metered `/repos/{name}` lookup.
  */
 
 import {
   SourceError,
   SourceNetworkError,
+  SourceNotPublicError,
   SourceRateLimitedError,
   type CiRunSummary,
   type CodeSearchResponse,
@@ -20,6 +26,7 @@ import type { Candidate } from '../../domain/candidate.ts';
 import { buildPermalink } from '../../domain/evidence.ts';
 import type { ActivityFacts } from '../../domain/health.ts';
 import { assertAllowedGitHubApiUrl, InvalidRepoNameError, parseRepoName, type RepoName } from '../../domain/repo-name.ts';
+import { classifyVisibility } from '../../domain/visibility.ts';
 import { Concurrency, systemClock, type Clock } from './concurrency.ts';
 
 const API_BASE = 'https://api.github.com';
@@ -27,6 +34,11 @@ const JSON_MEDIA = 'application/vnd.github+json';
 const RAW_MEDIA = 'application/vnd.github.raw';
 const MAX_RETRY_WAIT_MS = 5_000;
 const BINARY_SNIFF_BYTES = 4_096;
+/** How long a "public" confirmation is reused before GitHub is asked again. */
+const PUBLIC_CONFIRMATION_TTL_MS = 5 * 60 * 1_000;
+const MAX_PUBLIC_CONFIRMATIONS = 500;
+/** Asks GitHub to leave non-public repositories out, so they cannot take up result slots or counts. */
+const PUBLIC_QUALIFIER = 'is:public';
 
 interface RepoJson {
   full_name: string;
@@ -91,6 +103,7 @@ interface CodeSearchJson {
   items?: Array<{
     path?: string;
     html_url?: string;
+    repository?: unknown;
     text_matches?: Array<{ fragment?: string }>;
   }>;
 }
@@ -101,6 +114,8 @@ export class GitHubRestSource implements RepositorySource {
   private readonly clock: Clock;
   private readonly concurrency: Concurrency;
   private readonly userAgent: string;
+  /** Repository name -> time until which its "public" confirmation is reused. */
+  private readonly confirmedPublic = new Map<string, number>();
 
   constructor(opts: {
     token?: string | null;
@@ -126,34 +141,82 @@ export class GitHubRestSource implements RepositorySource {
 
   async search(query: string, perQuery: number, opts?: RequestOptions): Promise<Candidate[]> {
     const params = new URLSearchParams({
-      q: query,
+      q: `${query} ${PUBLIC_QUALIFIER}`,
       per_page: String(Math.max(1, Math.min(20, perQuery))),
     });
     const res = await this.request(`/search/repositories?${params.toString()}`, opts);
-    const data = (await res.json()) as SearchReposJson;
+    const data = await readJson<SearchReposJson>(res);
     if (!Array.isArray(data.items)) throw new SourceError('Repository search response missing a valid listing.');
-    // One unreadable entry must not discard the whole page; report the page as partial instead.
+    let partial = data.incomplete_results === true;
     const candidates = data.items.flatMap((item) => {
+      const visibility = classifyVisibility(item);
+      if (visibility !== 'public') {
+        // A non-public match is dropped without a count or status change: even "1 hidden" would disclose it.
+        // Missing flags say nothing about any repository, but must not turn into a false "no results".
+        if (visibility === 'unknown') partial = true;
+        return [];
+      }
       try {
-        return [toCandidate(item)];
+        const candidate = toCandidate(item);
+        this.confirmPublic(candidate.name);
+        return [candidate];
       } catch (error) {
-        if (error instanceof InvalidRepoNameError) return [];
-        throw error;
+        // One unreadable entry must not discard the whole page; report the page as partial instead.
+        if (!(error instanceof InvalidRepoNameError)) throw error;
+        partial = true;
+        return [];
       }
     });
-    if (data.incomplete_results === true || candidates.length < data.items.length) opts?.onPartialSearch?.();
+    if (partial) opts?.onPartialSearch?.();
     return candidates;
   }
 
   async repository(name: RepoName, opts?: RequestOptions): Promise<Candidate> {
-    const res = await this.request(`/repos/${name}`, opts);
-    const data = (await res.json()) as RepoJson;
-    return toCandidate(data);
+    return toCandidate(await this.fetchPublicRepository(name, opts));
+  }
+
+  /** The only request allowed to name a repository before it is confirmed public. */
+  private async fetchPublicRepository(name: RepoName, opts?: RequestOptions): Promise<RepoJson> {
+    // 403 covers organization sign-on errors, which would otherwise reveal a non-public repository.
+    const res = await this.request(`/repos/${name}`, { ...opts, allow: [403, 404] });
+    const data = res.ok ? await readJson<RepoJson>(res) : null;
+    if (classifyVisibility(data) !== 'public') {
+      this.confirmedPublic.delete(name.toLowerCase());
+      throw new SourceNotPublicError();
+    }
+    this.confirmPublic(name);
+    return data!;
+  }
+
+  private confirmPublic(name: RepoName): void {
+    if (!this.isAuthenticated) return;
+    const key = name.toLowerCase();
+    this.confirmedPublic.delete(key);
+    if (this.confirmedPublic.size >= MAX_PUBLIC_CONFIRMATIONS) {
+      this.confirmedPublic.delete(this.confirmedPublic.keys().next().value!);
+    }
+    this.confirmedPublic.set(key, this.clock.now() + PUBLIC_CONFIRMATION_TTL_MS);
+  }
+
+  private async ensurePublic(name: RepoName, opts?: RequestOptions): Promise<void> {
+    if (!this.isAuthenticated) return;
+    if ((this.confirmedPublic.get(name.toLowerCase()) ?? 0) > this.clock.now()) return;
+    await this.fetchPublicRepository(name, opts);
+  }
+
+  /** Every request for something inside a repository goes through here. */
+  private async repoRequest(
+    name: RepoName,
+    suffix: string,
+    opts?: Parameters<GitHubRestSource['request']>[1],
+  ): Promise<Response> {
+    await this.ensurePublic(name, { signal: opts?.signal, onHttpRequest: opts?.onHttpRequest });
+    return this.request(`/repos/${name}${suffix}`, opts);
   }
 
   async resolveCommitSha(name: RepoName, ref: string, opts?: RequestOptions): Promise<string> {
-    const res = await this.request(`/repos/${name}/commits/${encodeURIComponent(ref)}`, opts);
-    const data = (await res.json()) as CommitRefJson;
+    const res = await this.repoRequest(name, `/commits/${encodeURIComponent(ref)}`, opts);
+    const data = await readJson<CommitRefJson>(res);
     if (!data.sha || !/^[0-9a-f]{40}$/i.test(data.sha)) {
       throw new SourceError(`GitHub returned invalid commit SHA for ${name}@${ref}`);
     }
@@ -166,6 +229,8 @@ export class GitHubRestSource implements RepositorySource {
     knownOpenIssuesAndPrs: number | null,
     opts?: RequestOptions,
   ): Promise<ActivityFacts> {
+    // Checked before the tasks below, whose own failures are reported as unknown values.
+    await this.ensurePublic(name, opts);
     let commitsLast90Days: number | null = null;
     let latestRelease: ActivityFacts['latestRelease'] = null;
 
@@ -175,7 +240,7 @@ export class GitHubRestSource implements RepositorySource {
           since: since.toISOString(),
           per_page: '1',
         });
-        const commitsRes = await this.request(`/repos/${name}/commits?${commitsParams.toString()}`, {
+        const commitsRes = await this.repoRequest(name, `/commits?${commitsParams.toString()}`, {
           ...opts,
           allow: [409],
         });
@@ -188,12 +253,12 @@ export class GitHubRestSource implements RepositorySource {
 
     const releaseTask = (async () => {
       try {
-        const relRes = await this.request(`/repos/${name}/releases/latest`, {
+        const relRes = await this.repoRequest(name, `/releases/latest`, {
           ...opts,
           allow: [404],
         });
         if (relRes.ok) {
-          const rel = (await relRes.json()) as ReleaseJson;
+          const rel = await readJson<ReleaseJson>(relRes);
           if (rel.tag_name) {
             latestRelease = {
               tag: rel.tag_name,
@@ -222,14 +287,14 @@ export class GitHubRestSource implements RepositorySource {
     opts?: RequestOptions,
   ): Promise<{ text: string; path: string; truncated: boolean } | null> {
     const params = new URLSearchParams({ ref });
-    const metaRes = await this.request(`/repos/${name}/readme?${params.toString()}`, {
+    const metaRes = await this.repoRequest(name, `/readme?${params.toString()}`, {
       ...opts,
       allow: [404],
     });
     if (metaRes.status === 404) {
       return null;
     }
-    const meta = (await metaRes.json()) as ContentsMetaJson;
+    const meta = await readJson<ContentsMetaJson>(metaRes);
     const readmePath = meta.path ?? 'README.md';
     const effectiveMaxBytes = Math.max(256, maxBytes);
 
@@ -258,8 +323,8 @@ export class GitHubRestSource implements RepositorySource {
     opts?: RequestOptions,
   ): Promise<{ entries: TreeEntry[]; truncated: boolean }> {
     const query = recursive ? '?recursive=1' : '';
-    const res = await this.request(`/repos/${name}/git/trees/${encodeURIComponent(ref)}${query}`, opts);
-    const data = (await res.json()) as TreeApiJson;
+    const res = await this.repoRequest(name, `/git/trees/${encodeURIComponent(ref)}${query}`, opts);
+    const data = await readJson<TreeApiJson>(res);
     if (!Array.isArray(data.tree) || data.tree.some((item) => !item || typeof item.path !== 'string')) {
       throw new SourceError('Tree response missing a valid listing.');
     }
@@ -285,7 +350,7 @@ export class GitHubRestSource implements RepositorySource {
       .map((seg) => encodeURIComponent(seg))
       .join('/');
     const params = new URLSearchParams({ ref });
-    const metaRes = await this.request(`/repos/${name}/contents/${encodedPath}?${params.toString()}`, {
+    const metaRes = await this.repoRequest(name, `/contents/${encodedPath}?${params.toString()}`, {
       ...opts,
       allow: [404],
     });
@@ -293,7 +358,7 @@ export class GitHubRestSource implements RepositorySource {
       return { kind: 'missing' };
     }
 
-    const body = (await metaRes.json()) as ContentsMetaJson | ContentsMetaJson[];
+    const body = await readJson<ContentsMetaJson | ContentsMetaJson[]>(metaRes);
     if (Array.isArray(body)) {
       const entries = body
         .filter((item): item is ContentsMetaJson & { name: string } => typeof item.name === 'string')
@@ -328,7 +393,7 @@ export class GitHubRestSource implements RepositorySource {
       };
     }
 
-    const rawRes = await this.request(`/repos/${name}/contents/${encodedPath}?${params.toString()}`, {
+    const rawRes = await this.repoRequest(name, `/contents/${encodedPath}?${params.toString()}`, {
       ...opts,
       raw: true,
     });
@@ -347,8 +412,8 @@ export class GitHubRestSource implements RepositorySource {
 
   async ciRuns(name: RepoName, headSha: string, opts?: RequestOptions): Promise<CiRunSummary[]> {
     const params = new URLSearchParams({ head_sha: headSha, per_page: '10' });
-    const res = await this.request(`/repos/${name}/actions/runs?${params.toString()}`, opts);
-    const data = (await res.json()) as WorkflowRunsJson;
+    const res = await this.repoRequest(name, `/actions/runs?${params.toString()}`, opts);
+    const data = await readJson<WorkflowRunsJson>(res);
     if (!Array.isArray(data.workflow_runs) || data.workflow_runs.some((run) =>
       typeof run?.head_sha !== 'string' || run.head_sha.toLowerCase() !== headSha.toLowerCase())) {
       throw new SourceError('Actions response missing a valid commit-scoped listing.');
@@ -374,6 +439,9 @@ export class GitHubRestSource implements RepositorySource {
       return this.treePathFallback(name, query, ref, opts);
     }
 
+    // Checked even though matches carry flags: an empty result has none and would still say something.
+    // `is:public` is not an option here: GitHub code search does not support it and returns nothing.
+    await this.ensurePublic(name, opts);
     const q = `${query} repo:${name}`;
     const params = new URLSearchParams({ q, per_page: '15' });
     const res = await this.request(`/search/code?${params.toString()}`, {
@@ -389,9 +457,13 @@ export class GitHubRestSource implements RepositorySource {
       return this.treePathFallback(name, query, ref, opts);
     }
 
-    const data = (await res.json()) as CodeSearchJson;
+    const data = await readJson<CodeSearchJson>(res);
     if (!Array.isArray(data.items) || data.items.some((item) => !item || typeof item.path !== 'string')) {
       throw new SourceError('Code-search response missing a valid listing.');
+    }
+    if (data.items.some((item) => classifyVisibility(item.repository) !== 'public')) {
+      this.confirmedPublic.delete(name.toLowerCase());
+      throw new SourceNotPublicError();
     }
     const matches = data.items.map((item) => ({
       path: item.path ?? '',
@@ -535,6 +607,16 @@ export class GitHubRestSource implements RepositorySource {
   }
 }
 
+/** Parser errors quote the response body, so they are replaced before they can reach a caller. */
+async function readJson<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new SourceError('GitHub returned a response that is not valid JSON.');
+    throw error;
+  }
+}
+
 function toCandidate(raw: RepoJson): Candidate {
   return {
     name: parseRepoName(raw.full_name),
@@ -563,7 +645,7 @@ async function countItemsFromPagination(response: Response): Promise<number> {
       }
     }
   }
-  const items = (await response.json()) as unknown[];
+  const items = await readJson<unknown[]>(response);
   return Array.isArray(items) ? items.length : 0;
 }
 
