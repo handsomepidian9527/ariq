@@ -210,7 +210,22 @@ export class GitHubRestSource implements RepositorySource {
     if (open.status === 404 && opts.confirmMissing) {
       await open.body?.cancel().catch(() => {});
       await this.fetchPublicRepository(name, { signal: opts.signal, onHttpRequest: opts.onHttpRequest });
-      return this.repoRequest(name, suffix, { ...opts, confirmMissing: false });
+      const retry = this.isAuthenticated
+        ? await this.requestWithoutToken(path, { ...opts, confirmMissing: false })
+        : await this.request(path, { ...opts, confirmMissing: false });
+      if (!retry) return this.releaseIfPublic(name, opts, () => this.request(path, opts));
+      if (retry.ok && opts.signal) this.confirmedInCall.set(opts.signal, name);
+      // Confirm visibility AFTER a still-anonymous 404 so private -> public -> private
+      // never misclassifies an unavailable repository as "File not found at this commit."
+      if (retry.status === 404) {
+        try {
+          await this.fetchPublicRepository(name, { signal: opts.signal, onHttpRequest: opts.onHttpRequest });
+        } catch (error) {
+          await retry.body?.cancel().catch(() => {});
+          throw error;
+        }
+      }
+      return retry;
     }
     return open;
   }

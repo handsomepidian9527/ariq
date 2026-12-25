@@ -162,7 +162,7 @@ describe('alpha.5 follow-up fixes', () => {
       expect(budget.snapshot().used.requestsMade).toBe(3);
     });
 
-    it('never leaks content if repo flips private -> public -> private before retry', async () => {
+    it('fails closed as unavailable (never empty) if repo flips private -> public -> private before retry', async () => {
       let step = 0;
       const source = new GitHubRestSource({
         token: 'synthetic-token',
@@ -174,35 +174,97 @@ describe('alpha.5 follow-up fixes', () => {
           if (step === 2 && pathname === `/repos/${REPO}`) {
             return Response.json({ full_name: REPO, private: false, visibility: 'public' });
           }
+          // Step 3: retry /contents -> 404; Step 4: post-retry /repos -> 404 (repo became unavailable again)
           return Response.json({ message: 'Not Found' }, { status: 404 });
         },
       });
       const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard });
       const res = await readFile({ source, budget }, { repo: REPO, path: 'secret.txt', ref: SHA });
-      expect(res.status).toBe('empty');
+      expect(res.status).toBe('failed');
       expect(res.content).toBeNull();
-      expect(budget.snapshot().used.requestsMade).toBe(3);
+      expect(res).not.toHaveProperty('note');
+      expect(res.gaps.join(' ')).toContain('Repository not available');
+      expect(budget.snapshot().used.requestsMade).toBe(4);
     });
 
-    it('respects tight maxRequests=2 budget on absent file without retrying past cap', async () => {
-      let calls = 0;
+    it('reports empty only after confirming visibility following a still-anonymous retry 404', async () => {
+      const seen: string[] = [];
       const source = new GitHubRestSource({
         token: 'synthetic-token',
         version: 'fixture',
-        fetch: async (input) => {
-          calls += 1;
+        fetch: async (input, init) => {
           const { pathname } = new URL(String(input));
+          const auth = new Headers(init?.headers).has('Authorization');
+          seen.push(`${auth ? 'auth' : 'anon'}:${pathname}`);
           if (pathname === `/repos/${REPO}`) {
             return Response.json({ full_name: REPO, private: false, visibility: 'public' });
           }
           return Response.json({ message: 'Not Found' }, { status: 404 });
         },
       });
-      const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxRequests: 2 });
+      const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard });
       const res = await readFile({ source, budget }, { repo: REPO, path: 'absent.ts', ref: SHA });
-      expect(calls).toBe(2);
-      expect(res.status).toBe('budget_capped');
+      expect(res.status).toBe('empty');
+      expect(res.note).toBe('File not found at this commit.');
+      expect(seen).toEqual([
+        `anon:/repos/${REPO}/contents/absent.ts`,
+        `anon:/repos/${REPO}`,
+        `anon:/repos/${REPO}/contents/absent.ts`,
+        `anon:/repos/${REPO}`,
+      ]);
+      expect(budget.snapshot().used.requestsMade).toBe(4);
+    });
+
+    it('respects tight maxRequests=2 and maxRequests=3 budgets without falsely reporting missing file', async () => {
+      for (const maxRequests of [2, 3]) {
+        let calls = 0;
+        const source = new GitHubRestSource({
+          token: 'synthetic-token',
+          version: 'fixture',
+          fetch: async (input) => {
+            calls += 1;
+            const { pathname } = new URL(String(input));
+            if (pathname === `/repos/${REPO}`) {
+              return Response.json({ full_name: REPO, private: false, visibility: 'public' });
+            }
+            return Response.json({ message: 'Not Found' }, { status: 404 });
+          },
+        });
+        const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxRequests });
+        const res = await readFile({ source, budget }, { repo: REPO, path: 'absent.ts', ref: SHA });
+        expect(calls).toBe(maxRequests);
+        expect(res.status).toBe('budget_capped');
+        expect(res).not.toHaveProperty('note');
+      }
+    });
+
+    it('reports rate_limited (never empty, no token switch) when post-retry visibility check hits a secondary limit', async () => {
+      let step = 0;
+      const authFlags: boolean[] = [];
+      const source = new GitHubRestSource({
+        token: 'synthetic-token',
+        version: 'fixture',
+        fetch: async (input, init) => {
+          step += 1;
+          authFlags.push(new Headers(init?.headers).has('Authorization'));
+          const { pathname } = new URL(String(input));
+          if (step === 2 && pathname === `/repos/${REPO}`) {
+            return Response.json({ full_name: REPO, private: false, visibility: 'public' });
+          }
+          if (step === 4 && pathname === `/repos/${REPO}`) {
+            return Response.json(
+              { message: 'You have exceeded a secondary rate limit.' },
+              { status: 403, headers: { 'retry-after': '30' } },
+            );
+          }
+          return Response.json({ message: 'Not Found' }, { status: 404 });
+        },
+      });
+      const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard });
+      const res = await readFile({ source, budget }, { repo: REPO, path: 'absent.ts', ref: SHA });
+      expect(res.status).toBe('rate_limited');
       expect(res).not.toHaveProperty('note');
+      expect(authFlags).toEqual([false, false, false, false]);
     });
   });
 
