@@ -4,6 +4,7 @@
  */
 
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
+import { classifyRateLimitReason, createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
 import { parseRepoName, sanitizeGitRef } from '../domain/repo-name.ts';
@@ -23,20 +24,21 @@ export interface SearchCodeResult {
   totalCount: number;
   note?: string;
   githubQuota?: GitHubQuotaSnapshot;
+  continuation?: ContinuationCheckpoint;
   gaps: string[];
   budget: CallBudgetSnapshot;
 }
 
 export async function searchCode(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { repo: string; query: string; ref?: string },
+  input: { repo: string; query: string; ref?: string; sessionId?: string },
 ): Promise<SearchCodeResult> {
   return deps.budget.withActiveSpan(() => runSearchCode(deps, input));
 }
 
 async function runSearchCode(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { repo: string; query: string; ref?: string },
+  input: { repo: string; query: string; ref?: string; sessionId?: string },
 ): Promise<SearchCodeResult> {
   const { source, budget } = deps;
   const scope = budget.beginCall();
@@ -79,6 +81,12 @@ async function runSearchCode(
   }
 
   if (!budget.canMakeRequest(1, scope)) {
+    const continuation = createContinuationCheckpoint({
+      reason: 'ariq_session_budget',
+      sessionId: input.sessionId,
+      depth: budget.depth,
+      remaining: { tool: 'ariq_search_code', repo, query: check.sanitizedQuery, ref: requestedRef },
+    });
     return {
       status: 'budget_capped',
       repo,
@@ -86,6 +94,7 @@ async function runSearchCode(
       mode: 'none',
       matches: [],
       totalCount: 0,
+      continuation,
       gaps: scope.gaps,
       budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
     };
@@ -95,17 +104,26 @@ async function runSearchCode(
   const quotaFor = (force = false) => (preflight.warned || force) ? source.getQuotaSnapshot?.() : undefined;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
+  let resolvedSha: string | null = /^[0-9a-f]{40}$/i.test(requestedRef) ? requestedRef : null;
   try {
     let ref = requestedRef;
-    if (!/^[0-9a-f]{40}$/i.test(requestedRef)) {
+    if (!resolvedSha) {
       ref = await runMetered(budget, scope, controller.signal, (opts) =>
         source.resolveCommitSha(repo, requestedRef, opts),
       );
+      resolvedSha = ref;
     }
 
     if (!budget.canMakeRequest(1, scope)) {
       const quotaSnapshot = quotaFor();
-      return { status: 'budget_capped', repo, pinnedCommitSha: null, verificationRef: ref, mode: 'none', matches: [], totalCount: 0, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
+      const continuation = createContinuationCheckpoint({
+        reason: 'ariq_session_budget',
+        sessionId: input.sessionId,
+        depth: budget.depth,
+        completed: { repo, pinnedCommitSha: ref },
+        remaining: { tool: 'ariq_search_code', repo, query: check.sanitizedQuery, ref },
+      });
+      return { status: 'budget_capped', repo, pinnedCommitSha: null, verificationRef: ref, mode: 'none', matches: [], totalCount: 0, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), continuation, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
     }
 
     const res = await runMetered(budget, scope, controller.signal, (opts) =>
@@ -151,7 +169,23 @@ async function runSearchCode(
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Code search failed for ${repo}: ${error instanceof Error ? error.message : 'error'}`);
     const quotaSnapshot = quotaFor(status === 'rate_limited');
-    return { status, repo, pinnedCommitSha: null, mode: 'none', matches: [], totalCount: 0, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
+    const continuation = status === 'rate_limited' || status === 'budget_capped'
+      ? createContinuationCheckpoint({
+          reason:
+            status === 'rate_limited'
+              ? classifyRateLimitReason(
+                  error instanceof Error ? error.message : undefined,
+                  error instanceof SourceRateLimitedError ? error.kind : undefined,
+                )
+              : 'ariq_session_budget',
+          ...(error instanceof SourceRateLimitedError && error.resetAt ? { retryAfter: error.resetAt.toISOString() } : {}),
+          sessionId: input.sessionId,
+          depth: budget.depth,
+          ...(resolvedSha ? { completed: { repo, pinnedCommitSha: resolvedSha } } : {}),
+          remaining: { tool: 'ariq_search_code', repo, query: check.sanitizedQuery, ref: resolvedSha ?? requestedRef },
+        })
+      : undefined;
+    return { status, repo, pinnedCommitSha: null, mode: 'none', matches: [], totalCount: 0, ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}), ...(continuation ? { continuation } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
   } finally {
     clearTimeout(timer);
   }
