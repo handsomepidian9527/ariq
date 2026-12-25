@@ -52,7 +52,7 @@ node scripts/cli.mjs update --host antigravity --scope user
 
 If you registered the server by hand, point your host at the new `dist/server.mjs` and restart it.
 
-From source:
+From source (running ARIQ needs Node.js `>=20`; `npm run check` needs `^20.19.0 || ^22.12.0 || >=24.0.0`):
 
 ```bash
 git clone --branch v0.2.0-alpha.5 --depth 1 https://github.com/handsomepidian9527/ariq.git

@@ -219,7 +219,9 @@ npm run uninstall:codex -- --target /path/to/your-project
 
 ## 相容性矩陣
 
-| 檢查項目 | Antigravity（`agy 1.6.3`） | Codex CLI（`0.172.0-alpha.2`） | Claude Code（`2.1.355`） |
+各項檢查使用的宿主版本見 [docs/platform-compatibility.md](./docs/platform-compatibility.md)。
+
+| 檢查項目 | Antigravity | Codex CLI | Claude Code |
 |---|---|---|---|
 | **Plugin / manifest 驗證** | **已於 `alpha.5` 驗證**（`agy plugin validate --strict`：`findings: []`、`skills: 1`、`mcpServers: 1`、`rules: 1`） | 部分（已備 `.codex-plugin/plugin.json`） | 部分（已備 `.claude-plugin/plugin.json`） |
 | **作用域生命週期與遷移** | **已於 `alpha.5` 驗證**（user scope tarball 生命週期、`alpha.4` → `alpha.5` 升級） | **已於 `alpha.5` 驗證 tarball 生命週期與 `alpha.4` → `alpha.5` 升級**（未使用 Codex CLI）；CLI registry 已於 `alpha.3` 驗證（之後未重跑） | **已於 `alpha.5` 驗證**（`.mcp.json` 合併、`alpha.4` → `alpha.5` 升級、卸載、`doctor --host-cli` pending）；移除註冊後卸載與 rejected/preflight 狀態已於 `alpha.4` 驗證 |

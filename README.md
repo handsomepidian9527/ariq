@@ -220,7 +220,9 @@ Note: ARIQ reads optional credentials from `ARIQ_GITHUB_TOKEN` or `$XDG_CONFIG_H
 
 ## Compatibility Matrix
 
-| Capability | Antigravity (`agy 1.6.3`) | Codex CLI (`0.172.0-alpha.2`) | Claude Code (`2.1.355`) |
+Host versions used for each check are in [docs/platform-compatibility.md](./docs/platform-compatibility.md).
+
+| Capability | Antigravity | Codex CLI | Claude Code |
 |---|---|---|---|
 | **Manifest / plugin validation** | **Verified on `alpha.5`** (`agy plugin validate --strict`: `findings: []`, `skills: 1`, `mcpServers: 1`, `rules: 1`) | Partial (`.codex-plugin/plugin.json` prepared) | Partial (`.claude-plugin/plugin.json` prepared) |
 | **Scoped lifecycle & migration** | **Verified on `alpha.5`** (user-scope tarball lifecycle, `alpha.4` → `alpha.5` upgrade) | **Tarball lifecycle and `alpha.4` → `alpha.5` upgrade verified on `alpha.5`** (without Codex CLI); CLI registry verified on `alpha.3` (not re-run since) | **Verified on `alpha.5`** (`.mcp.json` merge, `alpha.4` → `alpha.5` upgrade, uninstall, `doctor --host-cli` pending); detached uninstall and rejected/preflight states verified on `alpha.4` |
