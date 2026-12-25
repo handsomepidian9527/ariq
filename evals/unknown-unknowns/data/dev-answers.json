@@ -1,0 +1,302 @@
+[
+ {
+  "task": "D01",
+  "answerId": 43055,
+  "repo": "tesseract-ocr/tesseract",
+  "linkedAs": "tesseract-ocr/tesseract"
+ },
+ {
+  "task": "D02",
+  "answerId": 64810,
+  "repo": "chrome-php/chrome",
+  "linkedAs": "chrome-php/headless-chromium-php"
+ },
+ {
+  "task": "D03",
+  "answerId": 23431,
+  "repo": "storytold/photocraft",
+  "linkedAs": "storytold/photocraft"
+ },
+ {
+  "task": "D04",
+  "answerId": 21506,
+  "repo": "djaodjin/djaodjin-annotate",
+  "linkedAs": "djaodjin/djaodjin-annotate"
+ },
+ {
+  "task": "D05",
+  "answerId": 27072,
+  "repo": "xeodou/go-sqlcipher",
+  "linkedAs": "xeodou/go-sqlcipher"
+ },
+ {
+  "task": "D06",
+  "answerId": 74066,
+  "repo": "dr-sg/rscat",
+  "linkedAs": "ghosh-somnath/rscat"
+ },
+ {
+  "task": "D07",
+  "answerId": 88462,
+  "repo": "lwcorp/lwtapi",
+  "linkedAs": "lwcorp/lwtapi"
+ },
+ {
+  "task": "D08",
+  "answerId": 21633,
+  "repo": "zingchart/zingchart-angularjs",
+  "linkedAs": "zingchart/zingchart-angularjs"
+ },
+ {
+  "task": "D09",
+  "answerId": 27244,
+  "repo": "vega/altair",
+  "linkedAs": "altair-viz/altair"
+ },
+ {
+  "task": "D10",
+  "answerId": 91584,
+  "repo": "zxing-cpp/zxing-cpp",
+  "linkedAs": "zxing-cpp/zxing-cpp"
+ },
+ {
+  "task": "D11",
+  "answerId": 28372,
+  "repo": "mishoo/uglifyjs",
+  "linkedAs": "mishoo/uglifyjs2"
+ },
+ {
+  "task": "D12",
+  "answerId": 58561,
+  "repo": "kripken/sql.js",
+  "linkedAs": "kripken/sql.js"
+ },
+ {
+  "task": "D13",
+  "answerId": 50296,
+  "repo": "dascandy/hippomocks",
+  "linkedAs": "dascandy/hippomocks"
+ },
+ {
+  "task": "D14",
+  "answerId": 60434,
+  "repo": "pyexcel/pyexcel",
+  "linkedAs": "pyexcel/pyexcel"
+ },
+ {
+  "task": "D15",
+  "answerId": 2191,
+  "repo": "hoyois/html5outliner",
+  "linkedAs": "hoyois/html5outliner"
+ },
+ {
+  "task": "D16",
+  "answerId": 84976,
+  "repo": "syoyo/tinygltf",
+  "linkedAs": "syoyo/tinygltf"
+ },
+ {
+  "task": "D17",
+  "answerId": 39254,
+  "repo": "n-riesco/ijavascript",
+  "linkedAs": "n-riesco/ijavascript"
+ },
+ {
+  "task": "D18",
+  "answerId": 84861,
+  "repo": "nvidia/cuda-samples",
+  "linkedAs": "nvidia/cuda-samples"
+ },
+ {
+  "task": "D19",
+  "answerId": 7319,
+  "repo": "serhioromano/bootstrap-calendar",
+  "linkedAs": "serhioromano/bootstrap-calendar"
+ },
+ {
+  "task": "D20",
+  "answerId": 81591,
+  "repo": "panzi/verify-ehc",
+  "linkedAs": "panzi/verify-ehc"
+ },
+ {
+  "task": "D21",
+  "answerId": 5633,
+  "repo": "martomo/sublimetextxdebug",
+  "linkedAs": "martomo/sublimetextxdebug"
+ },
+ {
+  "task": "D22",
+  "answerId": 30411,
+  "repo": "mingaliu/documentdbstudio",
+  "linkedAs": "mingaliu/documentdbstudio"
+ },
+ {
+  "task": "D23",
+  "answerId": 74448,
+  "repo": "thomasw-mitutoyo-ctl/ui-delay-simulator",
+  "linkedAs": "thomasw-mitutoyo-ctl/ui-delay-simulator"
+ },
+ {
+  "task": "D24",
+  "answerId": 80519,
+  "repo": "dani-garcia/vaultwarden",
+  "linkedAs": "dani-garcia/vaultwarden"
+ },
+ {
+  "task": "D25",
+  "answerId": 21652,
+  "repo": "kenorb/knockout",
+  "linkedAs": "kenorb/knockout"
+ },
+ {
+  "task": "D26",
+  "answerId": 30973,
+  "repo": "luigirizzo/dummynet",
+  "linkedAs": "luigirizzo/dummynet"
+ },
+ {
+  "task": "D27",
+  "answerId": 43636,
+  "repo": "leethomascook/pugpig",
+  "linkedAs": "leethomascook/pugpig"
+ },
+ {
+  "task": "D28",
+  "answerId": 64791,
+  "repo": "canton7/synctrayzor",
+  "linkedAs": "canton7/synctrayzor"
+ },
+ {
+  "task": "D29",
+  "answerId": 26462,
+  "repo": "cdelker/schemdraw",
+  "linkedAs": "cdelker/schemdraw"
+ },
+ {
+  "task": "D30",
+  "answerId": 38255,
+  "repo": "akolpakov/sketch-numbering-machine",
+  "linkedAs": "akolpakov/sketch-numbering-machine"
+ },
+ {
+  "task": "D31",
+  "answerId": 50641,
+  "repo": "sympy/sympy",
+  "linkedAs": "sympy/sympy"
+ },
+ {
+  "task": "D32",
+  "answerId": 24705,
+  "repo": "kmkolasinski/awesomebump",
+  "linkedAs": "kmkolasinski/awesomebump"
+ },
+ {
+  "task": "D33",
+  "answerId": 80568,
+  "repo": "resurrecting-open-source-projects/dcfldd",
+  "linkedAs": "resurrecting-open-source-projects/dcfldd"
+ },
+ {
+  "task": "D34",
+  "answerId": 79927,
+  "repo": "spatie/phpunit-snapshot-assertions",
+  "linkedAs": "spatie/phpunit-snapshot-assertions"
+ },
+ {
+  "task": "D35",
+  "answerId": 7074,
+  "repo": "fody/costura",
+  "linkedAs": "fody/costura"
+ },
+ {
+  "task": "D36",
+  "answerId": 27810,
+  "repo": "apprenticeharper/dedrm_tools",
+  "linkedAs": "apprenticeharper/dedrm_tools"
+ },
+ {
+  "task": "D37",
+  "answerId": 57210,
+  "repo": "simplemobiletools/simple-gallery",
+  "linkedAs": "simplemobiletools/simple-gallery"
+ },
+ {
+  "task": "D38",
+  "answerId": 74489,
+  "repo": "burntsushi/ripgrep",
+  "linkedAs": "burntsushi/ripgrep"
+ },
+ {
+  "task": "D39",
+  "answerId": 7401,
+  "repo": "jgnewman/jandoc",
+  "linkedAs": "jgnewman/jandoc"
+ },
+ {
+  "task": "D40",
+  "answerId": 70432,
+  "repo": "tls-attacker/tls-attacker",
+  "linkedAs": "rub-nds/tls-attacker"
+ },
+ {
+  "task": "D41",
+  "answerId": 26960,
+  "repo": "parchive/par2cmdline",
+  "linkedAs": "parchive/par2cmdline"
+ },
+ {
+  "task": "D42",
+  "answerId": 50219,
+  "repo": "jonas/tig",
+  "linkedAs": "jonas/tig"
+ },
+ {
+  "task": "D43",
+  "answerId": 79089,
+  "repo": "microsoft/playwright-python",
+  "linkedAs": "microsoft/playwright-python"
+ },
+ {
+  "task": "D44",
+  "answerId": 28210,
+  "repo": "dziemborowicz/hourglass",
+  "linkedAs": "dziemborowicz/hourglass"
+ },
+ {
+  "task": "D45",
+  "answerId": 27578,
+  "repo": "red5/red5-server",
+  "linkedAs": "red5/red5-server"
+ },
+ {
+  "task": "D46",
+  "answerId": 31097,
+  "repo": "benweet/stackedit",
+  "linkedAs": "benweet/stackedit"
+ },
+ {
+  "task": "D47",
+  "answerId": 26446,
+  "repo": "m66b/xprivacy",
+  "linkedAs": "m66b/xprivacy"
+ },
+ {
+  "task": "D48",
+  "answerId": 83655,
+  "repo": "junstyle/vscode-php-cs-fixer",
+  "linkedAs": "junstyle/vscode-php-cs-fixer"
+ },
+ {
+  "task": "D49",
+  "answerId": 46005,
+  "repo": "nanopb/nanopb",
+  "linkedAs": "nanopb/nanopb"
+ },
+ {
+  "task": "D50",
+  "answerId": 75657,
+  "repo": "enfiskutensykkel/bf-compiler",
+  "linkedAs": "enfiskutensykkel/bf-compiler"
+ }
+]
