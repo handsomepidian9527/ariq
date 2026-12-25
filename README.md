@@ -90,7 +90,7 @@ node scripts/explore.mjs
 ### 2. Option B — Clone, install, and build from source
 
 **Runtime prerequisites:** Node.js `>=20`. (Development `npm ci` / `npm test` requires Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` for Vitest 4.)
-**Optional auth:** Works unauthenticated (`ARIQ_ANONYMOUS=1`). For more requests than GitHub allows anonymously and for full-text `ariq_search_code`, provide a read-only public token via `ARIQ_GITHUB_TOKEN` or `gh auth login` (omit `ARIQ_ANONYMOUS=1`).
+**Optional auth:** Works unauthenticated out of the box. For multi-repo or deep research, see [Optional GitHub Auth](#4-optional-github-auth-recommended-for-multi-repo-or-deep-research) below.
 
 ```bash
 git clone --branch v0.2.0-alpha.5 --depth 1 https://github.com/handsomepidian9527/ariq.git
@@ -111,6 +111,24 @@ For the GitHub read-receipt offline fixture:
 ```bash
 npm run demo
 ```
+
+### 4. Optional GitHub Auth (Recommended for Multi-Repo or Deep Research)
+
+ARIQ requires **no login, no paid GitHub plan, and no mandatory API key** — zero-setup anonymous mode works out of the box (well-suited for `quick` shortlists, up to 4 requests/session). However, if you explore multiple repositories, read source files (`standard`: up to 40 requests/session; `deep`: up to 80 requests/session), or need full-text `ariq_search_code`, configuring a GitHub token beforehand significantly reduces mid-research interruptions ([GitHub REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)):
+
+| GitHub REST API bucket | Anonymous | Authenticated (free GitHub account) |
+|---|---|---|
+| **Core REST API** (metadata, trees, files, commits, CI) | **60 requests / hour** (per IP) | **5,000 requests / hour** (~83×) |
+| **Repository Search API** (`ariq_search_repos`) | **10 requests / minute** | **30 requests / minute** |
+| **Code Search API** (`ariq_search_code`) | Not allowed (falls back to pinned file-path matching) | **10 requests / minute** (full-text search) |
+
+*Note: Authentication raises limits substantially, but **does not eliminate rate limiting** — Search API per-minute caps and GitHub secondary rate limits can still return `rate_limited`.*
+
+- **Recommended token (least privilege):** Create a GitHub **Fine-grained Personal Access Token** scoped to **Public Repositories (read-only)** (no private repository access, no write permissions), and supply it via `ARIQ_GITHUB_TOKEN` or `$XDG_CONFIG_HOME/ariq/token` (`~/.config/ariq/token`).
+- **`gh auth login` difference:** `gh auth token` works as a fallback when no explicit token is set, but `gh auth login` typically grants **broader OAuth scopes (often including private `repo` access)** rather than public-only read-only scope. Prefer a public-only Fine-grained PAT for least privilege, or set `ARIQ_NO_GH_TOKEN=1` to disable only the `gh` fallback.
+- **Important — remove `ARIQ_ANONYMOUS=1` and restart:** Default install commands and config examples set `ARIQ_ANONYMOUS=1` so first-time trials stay strictly credential-free. Because `ARIQ_ANONYMOUS=1` takes highest precedence and skips all credential discovery, **remove `ARIQ_ANONYMOUS=1`** from your MCP server config (or omit `--env ARIQ_ANONYMOUS=1` when registering manually), then **restart the MCP server or AI host** — the running server caches its resolved GitHub source for the process lifetime. *(If you installed via `scripts/cli.mjs`, manually editing the managed MCP entry causes `update` and `uninstall` to refuse to proceed — Codex detects a config block hash mismatch and JSON hosts reject entries failing `sameEntry`. Restore or reconcile the managed entry before running those commands.)*
+- **Credential resolution order** (`src/infrastructure/github/token.ts`): `ARIQ_ANONYMOUS=1` (forces anonymous; skips all lookup including file reads) → `ARIQ_GITHUB_TOKEN` → `$XDG_CONFIG_HOME/ariq/token` (or `$HOME/.config/ariq/token`) → `GITHUB_TOKEN` → `gh auth token` (skipped when `ARIQ_NO_GH_TOKEN=1`) → unauthenticated public REST mode.
+- **How `v0.2.0-alpha.5` uses your token (anonymous-first reads + fallback):** With a token enabled, ARIQ uses it for searches (`ariq_search_repos` with `is:public`, and full-text `ariq_search_code`), while **requesting repository contents anonymously first** so GitHub itself enforces public-only visibility. Only after GitHub's anonymous hourly quota (60/hr per IP) runs out does ARIQ fall back to your token until reset — verifying public visibility before releasing content (within a single tool call, an earlier confirmation may be reused before the read, and repository metadata lookups check the returned visibility flags directly; extra visibility checks count against the session budget, and the token is never used to bypass secondary rate limits; see [SECURITY.md](./SECURITY.md#public-repositories-only)).
 
 ---
 
@@ -214,7 +232,7 @@ If you previously installed ARIQ under its former name **Needle**:
   - Symlinks, unmanaged directories, and customized/unrelated `"needle"` MCP entries are **always preserved** with warnings.
   - For Antigravity and Codex, remove the old MCP entry manually when ready: `agy mcp remove needle` / `codex mcp remove needle`.
 
-Note: ARIQ reads optional credentials from `ARIQ_GITHUB_TOKEN` or `$XDG_CONFIG_HOME/ariq/token` (`~/.config/ariq/token`) and never silently reads legacy `~/.config/needle/token`.
+Note: When `ARIQ_ANONYMOUS=1` is not set, ARIQ resolves optional credentials in order: `ARIQ_GITHUB_TOKEN` → `$XDG_CONFIG_HOME/ariq/token` (`~/.config/ariq/token`) → `GITHUB_TOKEN` → `gh auth token` (unless `ARIQ_NO_GH_TOKEN=1`), and never silently reads legacy `NEEDLE_GITHUB_TOKEN` or `~/.config/needle/token`.
 
 ---
 
@@ -292,7 +310,7 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 | `Owned files or registration modified/missing` | You edited a managed skill, runtime, or MCP entry | Revert your edit or reconcile/remove manually so your changes are not lost. |
 | Codex project `doctor --host-cli` exits `2` | Codex keeps project `.codex/config.toml` inactive until trusted | Mark the project trusted inside Codex CLI itself, or use `--scope user` if you explicitly want user-wide registration. |
 | `Antigravity MCP configuration is user-scoped` | Passed `--host antigravity --scope project` | Use `--host antigravity --scope user` explicitly for MCP + skill, or `npm run install:agy` for project-only skills. |
-| GitHub `rate_limited` status | Anonymous GitHub REST API quota reached | Retry later, or provide a read-only public token via `ARIQ_GITHUB_TOKEN` / `gh auth login` (and omit `ARIQ_ANONYMOUS=1`). |
+| GitHub `rate_limited` status | Anonymous hourly quota (60/hr per IP), Search API per-minute limit, or GitHub secondary rate limit reached | Wait for reset, or configure a public-only read-only Fine-grained PAT via `ARIQ_GITHUB_TOKEN` or `~/.config/ariq/token`, **remove `ARIQ_ANONYMOUS=1`**, and **restart the MCP server or AI host** before retrying (note: Search and secondary limits can still apply when authenticated). |
 | `Repository not available: it was not found, or GitHub did not confirm that it is public` | Misspelled name, a private or internal repository, or visibility information from GitHub that is missing or contradictory | Check the name. ARIQ reads public repositories only, and does not say which case applies. |
 | Stale `.ariq-scoped-manager.lock` | Previous install/update crashed or received `SIGKILL` | Check no `ariq` process is running, inspect the target files, then delete the lock file manually. |
 | `node scripts/demo.mjs` fails on unpacked `.tgz` | `demo.mjs` imports `@modelcontextprotocol/sdk` (not bundled in `.tgz`) | Run the zero-dependency `node scripts/explore.mjs` instead, or run `npm ci` from a source clone before `npm run demo`. |
@@ -339,6 +357,11 @@ Key open research & engineering tracks (tracked in [docs/community/issue-drafts/
 8. Multi-source read-only research adapters (docs, papers, package registries)
 9. Real-world human-centered evaluation harness
 10. Live MCP host compatibility matrix across Claude Code, Codex, and Antigravity
+
+### Planned Engineering Backlog (Not Yet Implemented)
+- **Deep-mode preflight quota check:** Inspect cached `X-RateLimit-*` headers (and optionally `GET /rate_limit`, which does not count against primary limits but can still hit secondary limits if called excessively ([GitHub Docs](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api))) before `deep` sessions and warn early when remaining quota is below session budget — without blocking anonymous use.
+- **Actionable rate-limit prompts:** Clearly distinguish primary hourly exhaustion vs. Search/secondary rate limits, show reset timestamps when available, and point to public-only Fine-grained PAT setup (including removing `ARIQ_ANONYMOUS=1`).
+- **Interrupt-safe checkpoint & resume:** Allow continuing a `rate_limited` or `budget_capped` research session without repeating completed lookups while preserving ARIQ's zero-disk-write-by-default guarantee (e.g., via explicit opt-in continuation state or copyable handoff checkpoints).
 
 ---
 

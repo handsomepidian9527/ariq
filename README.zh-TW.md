@@ -89,7 +89,7 @@ node scripts/explore.mjs
 ### 2. 方式 B — Clone、安裝並從原始碼建置
 
 **執行環境：** Node.js `>=20`（開發與測試 `npm ci` / `npm test` 需 Node.js `^20.19.0 || ^22.12.0 || >=24.0.0`）。
-**選用授權：** 預設匿名可用（`ARIQ_ANONYMOUS=1`）。若需較高 GitHub REST 配額與全文 `ariq_search_code`，請提供唯讀公開範圍的 `ARIQ_GITHUB_TOKEN` 或 `gh auth login`（並移除 `ARIQ_ANONYMOUS=1`）。
+**選用授權：** 預設免登入即可匿名使用。若要探索多個專案或進行深度研究，請見下方 [選用 GitHub 授權](#4-選用-github-授權多專案或深度研究建議)。
 
 ```bash
 git clone --branch v0.2.0-alpha.5 --depth 1 https://github.com/handsomepidian9527/ariq.git
@@ -110,6 +110,24 @@ npm run demo:explore
 ```bash
 npm run demo
 ```
+
+### 4. 選用 GitHub 授權（多專案或深度研究建議）
+
+ARIQ **無須登入、不強制 API 金鑰、也不需要任何付費 GitHub 方案**——零設定即可匿名體驗（特別適合每個工作階段上限 4 次請求的 `quick` 短名單）。不過，若你需要探索多個專案、閱讀原始碼（`standard` 上限 40 次請求／工作階段、`deep` 上限 80 次請求／工作階段）或使用全文 `ariq_search_code`，建議事先完成 GitHub 授權，以降低研究途中因額度不足而中斷的機率（[GitHub REST API 速率限制文件](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)）：
+
+| GitHub REST API 類型 | 匿名模式 | 一般免費帳號授權 |
+|---|---|---|
+| **一般 REST API**（中繼資料、目錄樹、讀檔、Commit、CI） | **每小時 60 次**（依 IP 計） | **每小時 5,000 次**（約 83 倍） |
+| **Repository Search API**（`ariq_search_repos`） | **每分鐘 10 次** | **每分鐘 30 次** |
+| **Code Search API**（`ariq_search_code`） | 不支援（自動退回釘選路徑比對） | **每分鐘 10 次**（全文程式碼搜尋） |
+
+*注意：完成授權可大幅提高配額，但**不保證完全不會限流**——搜尋 API 另有每分鐘獨立限額，且觸發 GitHub 次級限流（secondary rate limit）時仍會回傳 `rate_limited`。*
+
+- **優先推薦（最小權限）：** 建立僅勾選 **Public Repositories（read-only）** 的 GitHub **Fine-grained Personal Access Token**（無須授予私人儲存庫存取權，也無須寫入權限），透過 `ARIQ_GITHUB_TOKEN` 或 `$XDG_CONFIG_HOME/ariq/token`（`~/.config/ariq/token`）提供。
+- **與 `gh auth login` 的差異：** 未顯式設定 Token 時會自動回退使用 `gh auth token`，但 `gh auth login` 預設 OAuth 授權範圍通常較廣（往往包含私人 `repo` 權限），並非僅公開唯讀。重視最小權限時建議優先採用僅公開唯讀的 Fine-grained PAT；若只想停用 `gh` 回退，可設定 `ARIQ_NO_GH_TOKEN=1`。
+- **務必移除 `ARIQ_ANONYMOUS=1` 並重新啟動：** 預設安裝指令與範例設定檔都會寫入 `ARIQ_ANONYMOUS=1`，以確保初次試用維持零憑證。由於 `ARIQ_ANONYMOUS=1` 優先權最高且會跳過所有憑證讀取，啟用授權時**請務必從 MCP 設定移除 `ARIQ_ANONYMOUS=1`**（手動註冊時省略 `--env ARIQ_ANONYMOUS=1`），並**重新啟動 MCP 伺服器或 AI 宿主**——執行中的伺服器會在整個程序生命週期內快取已解析的 GitHub 來源。*（若你是透過 `scripts/cli.mjs` 安裝，手動編輯受管 MCP 項目會導致後續 `update` 與 `uninstall` 拒絕執行——Codex 會偵測區塊雜湊不符，JSON 宿主則會因不符合 `sameEntry` 而拒收；執行更新或卸載前須先還原或手動整合該項目。）*
+- **實際憑證讀取順序**（`src/infrastructure/github/token.ts`）：`ARIQ_ANONYMOUS=1`（強制匿名，跳過所有環境變數與讀檔）→ `ARIQ_GITHUB_TOKEN` → `$XDG_CONFIG_HOME/ariq/token`（或 `$HOME/.config/ariq/token`）→ `GITHUB_TOKEN` → `gh auth token`（若設 `ARIQ_NO_GH_TOKEN=1` 則略過）→ 匿名公開 REST 模式。
+- **`v0.2.0-alpha.5` 匿名優先讀取與 Token Fallback 機制：** 啟用 Token 後，搜尋請求（帶 `is:public` 的 `ariq_search_repos` 與全文 `ariq_search_code`）會直接使用 Token；但**讀取儲存庫內容**（中繼資料、Commit、目錄樹、檔案、README、Release、CI）會**優先以匿名方式發送**，由 GitHub 直接保證僅回傳公開內容。唯有匿名每小時額度（依 IP 計 60 次）耗盡後，ARIQ 才會改用你的 Token 直到額度重置，並在釋出內容前確認公開性（同一次工具呼叫內，讀取前可能重用先前的確認，而儲存庫中繼資料查詢則直接檢查該次回應的可見性欄位；額外確認會計入工作階段請求預算，且 Token 絕不用於繞過次級限流；詳見 [SECURITY.md](./SECURITY.md#public-repositories-only)）。
 
 ---
 
@@ -213,7 +231,7 @@ npm run uninstall:codex -- --target /path/to/your-project
   - 符號連結、未受管理目錄、自訂或無關同名 `"needle"` MCP 項目一律**保留並提示警告**。
   - Antigravity 與 Codex 請在確認完成後手動移除舊 MCP：`agy mcp remove needle` / `codex mcp remove needle`。
 
-注意：ARIQ 僅讀取 `ARIQ_GITHUB_TOKEN` 與 `$XDG_CONFIG_HOME/ariq/token`（`~/.config/ariq/token`），不會自動讀取舊版 `~/.config/needle/token`。
+注意：未設定 `ARIQ_ANONYMOUS=1` 時，ARIQ 依序讀取 `ARIQ_GITHUB_TOKEN` → `$XDG_CONFIG_HOME/ariq/token`（`~/.config/ariq/token`）→ `GITHUB_TOKEN` → `gh auth token`（除非設 `ARIQ_NO_GH_TOKEN=1`），且絕不會自動讀取舊版 `NEEDLE_GITHUB_TOKEN` 或 `~/.config/needle/token`。
 
 ---
 
@@ -291,7 +309,7 @@ npm run uninstall:codex -- --target /path/to/your-project
 | `Owned files or registration modified/missing` | 已手動修改過受管的 Skill、runtime 或 MCP 項目 | 還原修改或手動整合移除，避免遺失你的調整。 |
 | Codex project `doctor --host-cli` 回傳 `2` | Codex 對未信任專案會忽略 `.codex/config.toml` | 請在 Codex CLI 內信任該專案，或改用 `--scope user`。 |
 | `Antigravity MCP configuration is user-scoped` | 傳入 `--host antigravity --scope project` | MCP 註冊請明確改用 `--host antigravity --scope user`，或僅用 `npm run install:agy` 安裝專案 Skill。 |
-| GitHub 回傳 `rate_limited` | 匿名 GitHub REST API 配額用盡 | 稍後重試，或提供唯讀公開 Token（`ARIQ_GITHUB_TOKEN` / `gh auth login`，並移除 `ARIQ_ANONYMOUS=1`）。 |
+| GitHub 回傳 `rate_limited` | 匿名每小時配額（依 IP 計 60 次）、Search API 每分鐘限額或 GitHub 次級限流 | 等待重置後重試，或改用僅公開唯讀的 Fine-grained PAT（`ARIQ_GITHUB_TOKEN` 或 `~/.config/ariq/token`）、**移除 `ARIQ_ANONYMOUS=1`**，並**重新啟動 MCP 伺服器或 AI 宿主**後再重試（授權後仍可能觸發搜尋或次級限流）。 |
 | `Repository not available: it was not found, or GitHub did not confirm that it is public` | 名稱拼錯、該 repo 為私有或內部，或 GitHub 回傳的可見性資訊缺漏或矛盾 | 請檢查名稱。ARIQ 只讀取公開 repo，也不會說明是哪一種情況。 |
 | 殘留 `.ariq-scoped-manager.lock` | 前次安裝／更新異常中斷或被 `SIGKILL` | 確認無執行中的 `ariq` 程序並檢查目標檔案後，手動移除 lock 檔。 |
 | 直接對解壓 `.tgz` 跑 `node scripts/demo.mjs` 失敗 | `demo.mjs` 引用未隨 `.tgz` 打包的 `@modelcontextprotocol/sdk` | 改執行零相依的 `node scripts/explore.mjs`，或在原始碼 clone 執行 `npm ci` 後再跑 `npm run demo`。 |
@@ -338,6 +356,11 @@ ARIQ 想解決三種截然不同的資訊缺口：
 8. 多來源唯讀研究配接器（文件、論文、套件庫）
 9. 貼近真實開發者的評估基準
 10. Claude Code、Codex、Antigravity 真實宿主相容性矩陣
+
+### 規劃中的工程 Backlog（尚未實作）
+- **Deep 模式額度預檢：** 進入 `deep` 工作階段前，先檢查已快取的 `X-RateLimit-*` 回應標頭（必要時可選呼叫不計入主額度的 `GET /rate_limit`，但頻繁呼叫仍可能觸發次級限流，[GitHub Docs](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)），剩餘配額低於本輪預算時提前提醒，且不阻擋匿名體驗。
+- **可操作之限流提示：** 發生限流時明確區分主額度耗盡與搜尋／次級限流，於 GitHub 有提供時顯示重置時間，並提示改用僅公開唯讀 Fine-grained PAT 及移除 `ARIQ_ANONYMOUS=1`。
+- **中斷後斷點續查：** 在 `rate_limited` 或 `budget_capped` 中斷後支援銜接既有進度而不重跑已完成查詢，同時嚴守 ARIQ「預設零寫檔」原則（例如以顯式啟用的續查狀態或可複製交接檢查點承接）。
 
 ---
 
