@@ -247,7 +247,8 @@ export class GitHubRestSource implements RepositorySource {
     if (!this.isAuthenticated || this.clock.now() < this.anonymousPausedUntil) return null;
     const response = await this.send(path, { ...opts, withoutToken: true });
     const limit = await this.readLimit(response);
-    if (response.headers.get('x-ratelimit-remaining') === '0' && response.headers.get('retry-after') === null) {
+    if (limit?.secondary) throw rateLimitError(limit.resetAt);
+    if (response.headers.get('x-ratelimit-remaining') === '0') {
       this.anonymousPausedUntil = this.extractResetDate(response)?.getTime() ?? this.clock.now() + DEFAULT_LIMIT_WAIT_MS;
       if (limit) return null;
     }
@@ -491,10 +492,8 @@ export class GitHubRestSource implements RepositorySource {
       allow: [401, 403],
     }));
 
+    // A rate limit was already reported by request(), so this is GitHub declining the search itself.
     if (res.status === 401 || res.status === 403) {
-      if (this.detectRateLimit(res)) {
-        throw new SourceRateLimitedError(this.extractResetDate(res), 'GitHub code search rate limit reached.');
-      }
       return this.treePathFallback(name, query, ref, opts);
     }
 
@@ -616,24 +615,17 @@ export class GitHubRestSource implements RepositorySource {
     });
   }
 
-  private async readLimit(response: Response): Promise<{ resetAt: Date | null } | null> {
-    if (this.detectRateLimit(response)) return { resetAt: this.extractResetDate(response) };
-    // A secondary limit can come as a plain 403 that only its message tells apart. The message is never passed on.
-    if (response.status === 403 && /secondary rate limit/i.test(await response.clone().text().catch(() => ''))) {
-      return { resetAt: new Date(this.clock.now() + DEFAULT_LIMIT_WAIT_MS) };
-    }
-    return null;
-  }
-
-  private detectRateLimit(response: Response): boolean {
-    if (response.status !== 403 && response.status !== 429) {
-      return false;
-    }
-    return (
-      response.headers.get('retry-after') !== null ||
-      response.headers.get('x-ratelimit-remaining') === '0' ||
-      response.status === 429
-    );
+  /** `secondary` means GitHub asked for a pause, as opposed to the hourly quota being used up. */
+  private async readLimit(response: Response): Promise<{ resetAt: Date | null; secondary: boolean } | null> {
+    if (response.status !== 403 && response.status !== 429) return null;
+    const quotaUsedUp = response.headers.get('x-ratelimit-remaining') === '0';
+    const retryAfter = response.headers.get('retry-after') !== null;
+    // Sometimes only the message tells a secondary limit apart. The message is never passed on.
+    const secondary = retryAfter || /secondary rate limit/i.test(await response.clone().text().catch(() => ''));
+    if (!secondary && !quotaUsedUp && response.status !== 429) return null;
+    // While quota is left, the reset header describes the quota and not the pause.
+    const resetAt = !secondary || retryAfter || quotaUsedUp ? this.extractResetDate(response) : null;
+    return { secondary, resetAt: resetAt ?? (secondary ? new Date(this.clock.now() + DEFAULT_LIMIT_WAIT_MS) : null) };
   }
 
   private extractResetDate(response: Response): Date | null {
