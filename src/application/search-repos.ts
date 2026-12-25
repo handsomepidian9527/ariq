@@ -5,7 +5,7 @@
 
 import { MAX_DEMOTED_LISTED, mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
-import { createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
+import { classifyRateLimitReason, createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
@@ -259,6 +259,7 @@ async function runSearchRepos(
     }),
   );
 
+  const relaxedRateLimits: Array<{ resetAt?: string; message?: string }> = [];
   if (input.relaxEmpty) {
     const tried = new Set(pending.map((p) => p.query.toLowerCase()));
     const retries: Array<{ index: number; query: string; droppedTerms: string[] }> = [];
@@ -285,7 +286,13 @@ async function runSearchRepos(
           status = partial ? 'partial' : found.length ? 'ok' : 'empty';
         } catch (error) {
           if (error instanceof RequestBudgetError) status = 'budget_capped';
-          else if (error instanceof SourceRateLimitedError) status = 'rate_limited';
+          else if (error instanceof SourceRateLimitedError) {
+            status = 'rate_limited';
+            relaxedRateLimits.push({
+              ...(error.resetAt ? { resetAt: error.resetAt.toISOString() } : {}),
+              message: error.message,
+            });
+          }
         } finally {
           clearTimeout(timer);
         }
@@ -357,21 +364,39 @@ async function runSearchRepos(
   const hasFailureOrCap = completedOutcomes.some(
     (q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status),
   );
-  const remainingQueries = completedOutcomes
-    .filter((q) => q.status === 'rate_limited' || q.status === 'budget_capped')
-    .map((q) => q.query);
+  const remainingQueries = completedOutcomes.flatMap((q) => {
+    if (q.status === 'rate_limited' || q.status === 'budget_capped') return [q.query];
+    return q.relaxed?.status === 'rate_limited' || q.relaxed?.status === 'budget_capped'
+      ? [q.relaxed.query]
+      : [];
+  });
   const completedQueries = completedOutcomes
     .filter((q) => q.status === 'ok' || q.status === 'empty' || q.status === 'partial')
     .map((q) => q.query);
-  const rateLimitedOutcome = completedOutcomes.find((q) => q.status === 'rate_limited');
+  const primaryRateLimited = completedOutcomes.filter((q) => q.status === 'rate_limited');
+  const anyRateLimited = primaryRateLimited.length > 0 || relaxedRateLimits.length > 0;
+  const anySecondary =
+    primaryRateLimited.some((q) => classifyRateLimitReason(q.message) === 'github_secondary_rate_limit') ||
+    relaxedRateLimits.some((r) => classifyRateLimitReason(r.message) === 'github_secondary_rate_limit');
+  const retryAfter =
+    primaryRateLimited.find((q) => q.resetAt)?.resetAt ??
+    relaxedRateLimits.find((r) => r.resetAt)?.resetAt;
   const continuation = remainingQueries.length > 0
     ? createContinuationCheckpoint({
-        reason: rateLimitedOutcome ? 'github_rate_limit' : 'ariq_session_budget',
-        ...(rateLimitedOutcome?.resetAt ? { retryAfter: rateLimitedOutcome.resetAt } : {}),
+        reason: anySecondary
+          ? 'github_secondary_rate_limit'
+          : anyRateLimited
+            ? 'github_rate_limit'
+            : 'ariq_session_budget',
+        ...(retryAfter ? { retryAfter } : {}),
         sessionId: input.sessionId,
         depth: budget.depth,
         ...(completedQueries.length > 0 ? { completed: { queries: completedQueries } } : {}),
-        remaining: { tool: 'ariq_search_repos', queries: remainingQueries },
+        remaining: {
+          tool: 'ariq_search_repos',
+          queries: remainingQueries,
+          ...(input.perQuery !== undefined ? { perQuery } : {}),
+        },
       })
     : undefined;
 

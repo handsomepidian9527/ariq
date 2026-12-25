@@ -7,7 +7,12 @@
 
 import { shortenDescription, type Candidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot, CallScope } from '../domain/budget.ts';
-import { createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
+import {
+  classifyRateLimitReason,
+  createContinuationCheckpoint,
+  type ContinuationCheckpoint,
+  type InspectSubtaskName,
+} from '../domain/continuation.ts';
 import { buildPermalink, type EvidenceType, type SourceStatus } from '../domain/evidence.ts';
 import { assessHealth, type ActivityFacts, type HealthSignals } from '../domain/health.ts';
 import { parseRepoName, sanitizeGitRef } from '../domain/repo-name.ts';
@@ -101,6 +106,10 @@ async function runInspectRepo(
   const repo = parseRepoName(input.repo);
   const requestedRef = input.ref ? sanitizeGitRef(input.ref) : 'HEAD';
   const readmeMode: ReadmeMode = input.readmeMode ?? (input.includeReadme ? 'excerpt' : 'none');
+  const inspectOpts = {
+    ...(readmeMode !== 'none' ? { readmeMode } : {}),
+    ...(input.includeCi !== undefined ? { includeCi: input.includeCi } : {}),
+  };
 
   if (budget.depth === 'quick') {
     scope.addGap(
@@ -110,7 +119,7 @@ async function runInspectRepo(
       reason: 'ariq_session_budget',
       sessionId: input.sessionId,
       depth: budget.depth,
-      remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef },
+      remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef, ...inspectOpts },
     });
     return emptyResult(repo, requestedRef, 'budget_capped', budget, scope, continuation);
   }
@@ -120,7 +129,7 @@ async function runInspectRepo(
       reason: 'ariq_session_budget',
       sessionId: input.sessionId,
       depth: budget.depth,
-      remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef },
+      remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef, ...inspectOpts },
     });
     return emptyResult(repo, requestedRef, 'budget_capped', budget, scope, continuation);
   }
@@ -128,6 +137,20 @@ async function runInspectRepo(
   budget.consumeDeepInspect();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
+  const pendingSubtasks: InspectSubtaskName[] = [];
+  let subRateLimited = false;
+  let subSecondaryRateLimited = false;
+  let subRetryAfter: string | undefined;
+  const recordSubInterruption = (task: InspectSubtaskName, err?: unknown) => {
+    if (!pendingSubtasks.includes(task)) pendingSubtasks.push(task);
+    if (err instanceof SourceRateLimitedError) {
+      subRateLimited = true;
+      if (classifyRateLimitReason(err.message) === 'github_secondary_rate_limit') {
+        subSecondaryRateLimited = true;
+      }
+      if (!subRetryAfter && err.resetAt) subRetryAfter = err.resetAt.toISOString();
+    }
+  };
 
   try {
     const candidate = shortenDescription(
@@ -136,13 +159,20 @@ async function runInspectRepo(
     const effectiveRef = requestedRef === 'HEAD' ? candidate.defaultBranch ?? 'HEAD' : requestedRef;
 
     let pinnedSha: string | null = /^[0-9a-f]{40}$/i.test(effectiveRef) ? effectiveRef : null;
-    if (!pinnedSha && budget.canMakeRequest(1, scope)) {
-      try {
-        pinnedSha = await runMetered(budget, scope, controller.signal, (opts) =>
-          source.resolveCommitSha(repo, effectiveRef, opts),
-        );
-      } catch (err) {
-        scope.addGap(`Could not resolve pinned commit SHA for ${repo}@${effectiveRef}: ${safeMsg(err)}`);
+    if (!pinnedSha) {
+      if (budget.canMakeRequest(1, scope)) {
+        try {
+          pinnedSha = await runMetered(budget, scope, controller.signal, (opts) =>
+            source.resolveCommitSha(repo, effectiveRef, opts),
+          );
+        } catch (err) {
+          if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+            recordSubInterruption('resolveCommitSha', err);
+          }
+          scope.addGap(`Could not resolve pinned commit SHA for ${repo}@${effectiveRef}: ${safeMsg(err)}`);
+        }
+      } else {
+        recordSubInterruption('resolveCommitSha');
       }
     }
 
@@ -180,6 +210,9 @@ async function runInspectRepo(
             activity = res;
           })
           .catch((err) => {
+            if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+              recordSubInterruption('activity', err);
+            }
             if (err instanceof SourceRateLimitedError) {
               scope.addGap(`Activity lookup rate limited for ${repo}.`);
             } else {
@@ -187,73 +220,96 @@ async function runInspectRepo(
             }
           }),
       );
+    } else {
+      recordSubInterruption('activity');
     }
 
-    if (refForRead && budget.canMakeRequest(1, scope)) {
-      tasks.push(
-        runMetered(budget, scope, controller.signal, (opts) => source.tree(repo, refForRead, false, opts))
-          .then((treeRes) => {
-            topLevelTree = treeRes.entries.slice(0, 100);
-            topLevelTreeStatus = topLevelTree.length ? 'ok' : treeRes.truncated ? 'failed' : 'empty';
-            if (treeRes.truncated || treeRes.entries.length > 100) {
-              scope.addGap(`Top-level tree listing truncated for ${repo}@${refForRead}.`);
-            }
-          })
-          .catch((err) => {
-            topLevelTreeStatus = err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
-            scope.addGap(`Top-level tree unavailable for ${repo}: ${safeMsg(err)}`);
-          }),
-      );
+    if (refForRead) {
+      if (budget.canMakeRequest(1, scope)) {
+        tasks.push(
+          runMetered(budget, scope, controller.signal, (opts) => source.tree(repo, refForRead, false, opts))
+            .then((treeRes) => {
+              topLevelTree = treeRes.entries.slice(0, 100);
+              topLevelTreeStatus = topLevelTree.length ? 'ok' : treeRes.truncated ? 'failed' : 'empty';
+              if (treeRes.truncated || treeRes.entries.length > 100) {
+                scope.addGap(`Top-level tree listing truncated for ${repo}@${refForRead}.`);
+              }
+            })
+            .catch((err) => {
+              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+                recordSubInterruption('topLevelTree', err);
+              }
+              topLevelTreeStatus = err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
+              scope.addGap(`Top-level tree unavailable for ${repo}: ${safeMsg(err)}`);
+            }),
+        );
+      } else {
+        recordSubInterruption('topLevelTree');
+      }
     }
 
-    if (refForRead && readmeMode !== 'none' && budget.canMakeRequest(1, scope) && budget.canReadFile(scope)) {
-      const targetBytes = readmeMode === 'full' ? README_FULL_BYTES : README_EXCERPT_BYTES;
-      const maxBytes = Math.min(targetBytes, budget.remainingBytes(), budget.limits.maxFileBytes || targetBytes);
-      tasks.push(
-        runMetered(budget, scope, controller.signal, (opts) => source.readme(repo, refForRead, maxBytes, opts))
-          .then((readme) => {
-            if (!readme) return;
-            budget.consumeFileRead(Buffer.byteLength(readme.text, 'utf8'));
-            const wrapped = wrapUntrustedContent(readme.text, `${repo}@${refForRead}:${readme.path}`);
-            if (wrapped.hasSuspiciousInstructions) {
-              scope.addGap(
-                `Suspicious prompt-injection pattern(s) detected in ${repo} README (${wrapped.injectionSignals.map((s) => s.category).join(', ')}). Content treated strictly as untrusted data.`,
-              );
-            }
-            readmeBlock = {
-              path: readme.path,
-              truncated: readme.truncated,
-              hasSuspiciousInstructions: wrapped.hasSuspiciousInstructions,
-              injectionSignals: wrapped.injectionSignals,
-              content: wrapped.text,
-              evidenceType: 'doc_claim',
-            };
-          })
-          .catch((err) => {
-            scope.addGap(`README unavailable for ${repo}: ${safeMsg(err)}`);
-          }),
-      );
+    if (refForRead && readmeMode !== 'none') {
+      if (budget.canMakeRequest(1, scope) && budget.canReadFile(scope)) {
+        const targetBytes = readmeMode === 'full' ? README_FULL_BYTES : README_EXCERPT_BYTES;
+        const maxBytes = Math.min(targetBytes, budget.remainingBytes(), budget.limits.maxFileBytes || targetBytes);
+        tasks.push(
+          runMetered(budget, scope, controller.signal, (opts) => source.readme(repo, refForRead, maxBytes, opts))
+            .then((readme) => {
+              if (!readme) return;
+              budget.consumeFileRead(Buffer.byteLength(readme.text, 'utf8'));
+              const wrapped = wrapUntrustedContent(readme.text, `${repo}@${refForRead}:${readme.path}`);
+              if (wrapped.hasSuspiciousInstructions) {
+                scope.addGap(
+                  `Suspicious prompt-injection pattern(s) detected in ${repo} README (${wrapped.injectionSignals.map((s) => s.category).join(', ')}). Content treated strictly as untrusted data.`,
+                );
+              }
+              readmeBlock = {
+                path: readme.path,
+                truncated: readme.truncated,
+                hasSuspiciousInstructions: wrapped.hasSuspiciousInstructions,
+                injectionSignals: wrapped.injectionSignals,
+                content: wrapped.text,
+                evidenceType: 'doc_claim',
+              };
+            })
+            .catch((err) => {
+              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+                recordSubInterruption('readme', err);
+              }
+              scope.addGap(`README unavailable for ${repo}: ${safeMsg(err)}`);
+            }),
+        );
+      } else {
+        recordSubInterruption('readme');
+      }
     }
 
-    if (input.includeCi !== false && pinnedSha && budget.canMakeRequest(1, scope)) {
-      tasks.push(
-        runMetered(budget, scope, controller.signal, (opts) => source.ciRuns(repo, pinnedSha!, opts))
-          .then((runs) => {
-            ciRuns = {
-              status: runs.length === 0 ? 'empty' : 'ok',
-              scopeNote: `external_ci results scoped to headSha=${pinnedSha}. Check each workflow name and conclusion; do not generalize to untested platforms.`,
-              runs,
-            };
-          })
-          .catch((err) => {
-            ciRuns = {
-              status: err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed',
-              scopeNote: `CI run lookup unavailable: ${safeMsg(err)}`,
-              runs: [],
-            };
-            scope.addGap(`GitHub Actions CI lookup unavailable for ${repo}@${pinnedSha}: ${safeMsg(err)}`);
-          }),
-      );
+    if (input.includeCi !== false && pinnedSha) {
+      if (budget.canMakeRequest(1, scope)) {
+        tasks.push(
+          runMetered(budget, scope, controller.signal, (opts) => source.ciRuns(repo, pinnedSha!, opts))
+            .then((runs) => {
+              ciRuns = {
+                status: runs.length === 0 ? 'empty' : 'ok',
+                scopeNote: `external_ci results scoped to headSha=${pinnedSha}. Check each workflow name and conclusion; do not generalize to untested platforms.`,
+                runs,
+              };
+            })
+            .catch((err) => {
+              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+                recordSubInterruption('ciRuns', err);
+              }
+              ciRuns = {
+                status: err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed',
+                scopeNote: `CI run lookup unavailable: ${safeMsg(err)}`,
+                runs: [],
+              };
+              scope.addGap(`GitHub Actions CI lookup unavailable for ${repo}@${pinnedSha}: ${safeMsg(err)}`);
+            }),
+        );
+      } else {
+        recordSubInterruption('ciRuns');
+      }
     }
 
     await Promise.allSettled(tasks);
@@ -271,31 +327,38 @@ async function runInspectRepo(
     let licenseExcerpt: InspectRepoResult['licenseExcerpt'] = null;
     if (
       (health.licenseKind === 'missing' || health.licenseKind === 'unknown') &&
-      refForRead && licensePath &&
-      budget.canMakeRequest(1, scope) &&
-      budget.canReadFile(scope)
+      refForRead && licensePath
     ) {
-      const maxLicenseBytes = Math.min(LICENSE_AUTO_READ_BYTES, budget.remainingBytes());
-      if (maxLicenseBytes >= 256) {
-        try {
-          const licFile = await runMetered(budget, scope, controller.signal, (opts) =>
-            source.file(repo, licensePath, refForRead, maxLicenseBytes, opts),
-          );
-          if (licFile.kind === 'text') {
-            budget.consumeFileRead(Buffer.byteLength(licFile.text, 'utf8'));
-            const wrappedLic = wrapUntrustedContent(licFile.text, `${repo}@${refForRead}:${licensePath}`);
-            licenseExcerpt = {
-              path: licensePath,
-              permalink: buildPermalink(repo, refForRead, licensePath),
-              evidenceType: 'license_file',
-              truncated: licFile.truncated,
-              hasSuspiciousInstructions: wrappedLic.hasSuspiciousInstructions,
-              content: wrappedLic.text,
-            };
+      if (budget.canMakeRequest(1, scope) && budget.canReadFile(scope)) {
+        const maxLicenseBytes = Math.min(LICENSE_AUTO_READ_BYTES, budget.remainingBytes());
+        if (maxLicenseBytes >= 256) {
+          try {
+            const licFile = await runMetered(budget, scope, controller.signal, (opts) =>
+              source.file(repo, licensePath, refForRead, maxLicenseBytes, opts),
+            );
+            if (licFile.kind === 'text') {
+              budget.consumeFileRead(Buffer.byteLength(licFile.text, 'utf8'));
+              const wrappedLic = wrapUntrustedContent(licFile.text, `${repo}@${refForRead}:${licensePath}`);
+              licenseExcerpt = {
+                path: licensePath,
+                permalink: buildPermalink(repo, refForRead, licensePath),
+                evidenceType: 'license_file',
+                truncated: licFile.truncated,
+                hasSuspiciousInstructions: wrappedLic.hasSuspiciousInstructions,
+                content: wrappedLic.text,
+              };
+            }
+          } catch (err) {
+            if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+              recordSubInterruption('licenseExcerpt', err);
+            }
+            scope.addGap(`Auto-read of ${licensePath} failed for ${repo}: ${safeMsg(err)}`);
           }
-        } catch (err) {
-          scope.addGap(`Auto-read of ${licensePath} failed for ${repo}: ${safeMsg(err)}`);
+        } else {
+          recordSubInterruption('licenseExcerpt');
         }
+      } else {
+        recordSubInterruption('licenseExcerpt');
       }
     }
 
@@ -313,23 +376,43 @@ async function runInspectRepo(
         : `README omitted for progressive disclosure (readmeMode="none"). Use ariq_read_file on "${readmePath ?? 'README.md'}" (or specific source files) with ref="${refForRead}" only if needed.`
       : undefined;
 
-    const subInterrupted =
-      (topLevelTreeStatus as SourceStatus) === 'rate_limited' ||
-      (topLevelTreeStatus as SourceStatus) === 'budget_capped' ||
-      (ciRuns.status as SourceStatus) === 'rate_limited' ||
-      (ciRuns.status as SourceStatus) === 'budget_capped';
-    const subRateLimited =
-      (topLevelTreeStatus as SourceStatus) === 'rate_limited' ||
-      (ciRuns.status as SourceStatus) === 'rate_limited';
-    const continuation = subInterrupted
-      ? createContinuationCheckpoint({
-          reason: subRateLimited ? 'github_rate_limit' : 'ariq_session_budget',
-          sessionId: input.sessionId,
-          depth: budget.depth,
-          completed: { repo, ...(pinnedSha ? { pinnedCommitSha: pinnedSha } : {}) },
-          remaining: { tool: 'ariq_inspect_repo', repo, ref: pinnedSha ?? effectiveRef },
-        })
-      : undefined;
+    let continuation: ContinuationCheckpoint | undefined;
+    if (pendingSubtasks.length > 0) {
+      const reason = subSecondaryRateLimited
+        ? 'github_secondary_rate_limit'
+        : subRateLimited
+          ? 'github_rate_limit'
+          : 'ariq_session_budget';
+      let remaining: ContinuationCheckpoint['remaining'];
+      if (pinnedSha && pendingSubtasks.length === 1 && pendingSubtasks[0] === 'topLevelTree') {
+        remaining = { tool: 'ariq_list_tree', repo, ref: pinnedSha };
+      } else if (pinnedSha && readmePath && pendingSubtasks.length === 1 && pendingSubtasks[0] === 'readme') {
+        remaining = { tool: 'ariq_read_file', repo, path: readmePath, ref: pinnedSha };
+      } else if (pinnedSha && licensePath && pendingSubtasks.length === 1 && pendingSubtasks[0] === 'licenseExcerpt') {
+        remaining = { tool: 'ariq_read_file', repo, path: licensePath, ref: pinnedSha };
+      } else {
+        remaining = {
+          tool: 'ariq_inspect_repo',
+          repo,
+          ref: pinnedSha ?? effectiveRef,
+          ...(pendingSubtasks.includes('readme') && readmeMode !== 'none' ? { readmeMode } : {}),
+          ...(pendingSubtasks.includes('ciRuns')
+            ? { includeCi: true }
+            : input.includeCi !== undefined
+              ? { includeCi: false }
+              : {}),
+          pendingSubtasks,
+        };
+      }
+      continuation = createContinuationCheckpoint({
+        reason,
+        ...(subRetryAfter ? { retryAfter: subRetryAfter } : {}),
+        sessionId: input.sessionId,
+        depth: budget.depth,
+        completed: { repo, ...(pinnedSha ? { pinnedCommitSha: pinnedSha } : {}) },
+        remaining,
+      });
+    }
 
     return {
       status: 'ok',
@@ -358,11 +441,14 @@ async function runInspectRepo(
     scope.addGap(`Failed to inspect ${repo}: ${safeMsg(error)}`);
     const continuation = status === 'rate_limited' || status === 'budget_capped'
       ? createContinuationCheckpoint({
-          reason: status === 'rate_limited' ? 'github_rate_limit' : 'ariq_session_budget',
+          reason:
+            status === 'rate_limited'
+              ? classifyRateLimitReason(error instanceof Error ? error.message : undefined)
+              : 'ariq_session_budget',
           ...(error instanceof SourceRateLimitedError && error.resetAt ? { retryAfter: error.resetAt.toISOString() } : {}),
           sessionId: input.sessionId,
           depth: budget.depth,
-          remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef },
+          remaining: { tool: 'ariq_inspect_repo', repo, ref: requestedRef, ...inspectOpts },
         })
       : undefined;
     return emptyResult(repo, requestedRef, status, budget, scope, continuation);

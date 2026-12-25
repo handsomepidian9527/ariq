@@ -3,7 +3,7 @@
  */
 
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
-import { createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
+import { classifyRateLimitReason, createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { parseRepoName, sanitizeGitRef, sanitizeRepoPath } from '../domain/repo-name.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
@@ -41,13 +41,14 @@ async function runListTree(
   const requestedRef = input.ref ? sanitizeGitRef(input.ref) : 'HEAD';
   const pathPrefix = input.pathPrefix ? sanitizeRepoPath(input.pathPrefix) : '';
   const maxEntries = Math.max(1, Math.min(500, input.maxEntries ?? DEFAULT_MAX_ENTRIES));
+  const limitArgs = input.maxEntries !== undefined ? { maxEntries } : {};
 
   if (!budget.canMakeRequest(1, scope)) {
     const continuation = createContinuationCheckpoint({
       reason: 'ariq_session_budget',
       sessionId: input.sessionId,
       depth: budget.depth,
-      remaining: { tool: 'ariq_list_tree', repo, ref: requestedRef, ...(pathPrefix ? { pathPrefix } : {}) },
+      remaining: { tool: 'ariq_list_tree', repo, ref: requestedRef, ...(pathPrefix ? { pathPrefix } : {}), ...limitArgs },
     });
     return { status: 'budget_capped', repo, pinnedCommitSha: null, pathPrefix, entries: [], truncated: false, continuation, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
   }
@@ -70,7 +71,7 @@ async function runListTree(
         sessionId: input.sessionId,
         depth: budget.depth,
         completed: { repo, pinnedCommitSha: ref },
-        remaining: { tool: 'ariq_list_tree', repo, ref, ...(pathPrefix ? { pathPrefix } : {}) },
+        remaining: { tool: 'ariq_list_tree', repo, ref, ...(pathPrefix ? { pathPrefix } : {}), ...limitArgs },
       });
       return { status: 'budget_capped', repo, pinnedCommitSha: ref, pathPrefix, entries: [], truncated: false, continuation, gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };
     }
@@ -102,12 +103,15 @@ async function runListTree(
     scope.addGap(`Tree listing failed for ${repo}: ${error instanceof Error ? error.message : 'error'}`);
     const continuation = status === 'rate_limited' || status === 'budget_capped'
       ? createContinuationCheckpoint({
-          reason: status === 'rate_limited' ? 'github_rate_limit' : 'ariq_session_budget',
+          reason:
+            status === 'rate_limited'
+              ? classifyRateLimitReason(error instanceof Error ? error.message : undefined)
+              : 'ariq_session_budget',
           ...(error instanceof SourceRateLimitedError && error.resetAt ? { retryAfter: error.resetAt.toISOString() } : {}),
           sessionId: input.sessionId,
           depth: budget.depth,
           ...(resolvedSha ? { completed: { repo, pinnedCommitSha: resolvedSha } } : {}),
-          remaining: { tool: 'ariq_list_tree', repo, ref: resolvedSha ?? requestedRef, ...(pathPrefix ? { pathPrefix } : {}) },
+          remaining: { tool: 'ariq_list_tree', repo, ref: resolvedSha ?? requestedRef, ...(pathPrefix ? { pathPrefix } : {}), ...limitArgs },
         })
       : undefined;
     return { status, repo, pinnedCommitSha: null, pathPrefix, entries: [], truncated: false, ...(continuation ? { continuation } : {}), gaps: scope.gaps, budget: budget.snapshotForCall(scope, { includeSessionGaps: true }) };

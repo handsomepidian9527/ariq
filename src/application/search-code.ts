@@ -4,7 +4,7 @@
  */
 
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
-import { createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
+import { classifyRateLimitReason, createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
 import { parseRepoName, sanitizeGitRef } from '../domain/repo-name.ts';
@@ -157,7 +157,10 @@ async function runSearchCode(
     scope.addGap(`Code search failed for ${repo}: ${error instanceof Error ? error.message : 'error'}`);
     const continuation = status === 'rate_limited' || status === 'budget_capped'
       ? createContinuationCheckpoint({
-          reason: status === 'rate_limited' ? 'github_rate_limit' : 'ariq_session_budget',
+          reason:
+            status === 'rate_limited'
+              ? classifyRateLimitReason(error instanceof Error ? error.message : undefined)
+              : 'ariq_session_budget',
           ...(error instanceof SourceRateLimitedError && error.resetAt ? { retryAfter: error.resetAt.toISOString() } : {}),
           sessionId: input.sessionId,
           depth: budget.depth,

@@ -209,4 +209,125 @@ describe('zero-disk-write continuation checkpoints', () => {
     expect(denied.status).toBe('failed');
     expect(denied.continuation).toBeUndefined();
   });
+
+  it('guarantees zero filesystem write API imports in continuation domain and resumable application modules', () => {
+    const repoRoot = path.resolve(import.meta.dirname, '..', '..');
+    const modules = [
+      'src/domain/continuation.ts',
+      'src/application/search-repos.ts',
+      'src/application/inspect-repo.ts',
+      'src/application/list-tree.ts',
+      'src/application/read-file.ts',
+      'src/application/search-code.ts',
+    ];
+    for (const rel of modules) {
+      const code = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+      expect(code, `${rel} must not import node:fs`).not.toMatch(/from\s+['"](?:node:)?fs(?:\/promises)?['"]/);
+      expect(code, `${rel} must not call writeFile*`).not.toMatch(/\bwriteFile(?:Sync)?\s*\(/);
+    }
+  });
+
+  it('preserves tool options (perQuery, maxEntries, maxLines, readmeMode, includeCi) and valid deep nextStep', async () => {
+    const budgetCapped = new BudgetTracker('deep', { ...DEPTH_PRESETS.deep, maxRequests: 0 });
+    const sr = await searchRepos(
+      { source: makeSource(), budget: budgetCapped },
+      { queries: ['csv'], perQuery: 20, sessionId: 'opt-1' },
+    );
+    expect(sr.continuation?.remaining).toMatchObject({ tool: 'ariq_search_repos', queries: ['csv'], perQuery: 20 });
+    expect(sr.continuation?.nextStep).not.toContain('depth=a fresh');
+    expect(sr.continuation?.nextStep).toContain('fresh sessionId');
+
+    const lt = await listTree(
+      { source: makeSource(), budget: budgetCapped },
+      { repo: REPO, ref: SHA, pathPrefix: 'src', maxEntries: 15, sessionId: 'opt-2' },
+    );
+    expect(lt.continuation?.remaining).toMatchObject({ tool: 'ariq_list_tree', maxEntries: 15, pathPrefix: 'src' });
+
+    const rf = await readFile(
+      { source: makeSource(), budget: budgetCapped },
+      { repo: REPO, path: 'src/index.ts', ref: SHA, startLine: 10, endLine: 20, maxLines: 50, sessionId: 'opt-3' },
+    );
+    expect(rf.continuation?.remaining).toMatchObject({ tool: 'ariq_read_file', startLine: 10, endLine: 20, maxLines: 50 });
+
+    const ins = await inspectRepo(
+      { source: makeSource(), budget: budgetCapped },
+      { repo: REPO, ref: SHA, readmeMode: 'full', includeCi: true, sessionId: 'opt-4' },
+    );
+    expect(ins.continuation?.remaining).toMatchObject({ tool: 'ariq_inspect_repo', readmeMode: 'full', includeCi: true });
+  });
+
+  it('emits github_secondary_rate_limit without PAT recommendation across tools and handles relaxed retry interruption', async () => {
+    const secondary = makeSource({
+      searchCode: async (_r, _q, _ref, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub secondary rate limit reached');
+      },
+    });
+    const sc = await searchCode(
+      { source: secondary, budget: new BudgetTracker('standard', { ...DEPTH_PRESETS.standard }) },
+      { repo: REPO, query: 'export', ref: SHA, sessionId: 'sec-1' },
+    );
+    expect(sc.continuation).toMatchObject({
+      reason: 'github_secondary_rate_limit',
+      retryAfter: RESET_AT.toISOString(),
+    });
+    expect(sc.continuation?.nextStep).toContain('never switches tokens');
+    expect(sc.continuation?.nextStep).not.toContain('PAT');
+
+    // Empty primary query -> relaxed retry rate-limited
+    const relaxedLimited = makeSource({
+      search: async (q, _p, opts) => {
+        opts?.onHttpRequest?.();
+        if (q.split(/\s+/).length <= 3) {
+          throw new SourceRateLimitedError(RESET_AT, 'GitHub rate limit reached');
+        }
+        return [];
+      },
+    });
+    const sr = await searchRepos(
+      { source: relaxedLimited, budget: new BudgetTracker('standard', { ...DEPTH_PRESETS.standard }) },
+      { queries: ['alpha beta gamma delta epsilon'], relaxEmpty: true, perQuery: 15, sessionId: 'rel-1' },
+    );
+    expect(sr.continuation).toMatchObject({
+      reason: 'github_rate_limit',
+      retryAfter: RESET_AT.toISOString(),
+      remaining: { tool: 'ariq_search_repos', queries: ['alpha beta gamma'], perQuery: 15 },
+    });
+  });
+
+  it('tracks inspectRepo caught subrequest interruptions with retryAfter and targets leaf tool when only tree failed', async () => {
+    const actLimited = makeSource({
+      activity: async (_r, _s, _o, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub rate limit reached');
+      },
+    });
+    const insAct = await inspectRepo(
+      { source: actLimited, budget: new BudgetTracker('standard', { ...DEPTH_PRESETS.standard }) },
+      { repo: REPO, ref: SHA, includeCi: false, sessionId: 'ins-1' },
+    );
+    expect(insAct.continuation).toMatchObject({
+      reason: 'github_rate_limit',
+      retryAfter: RESET_AT.toISOString(),
+      completed: { repo: REPO, pinnedCommitSha: SHA },
+      remaining: { tool: 'ariq_inspect_repo', repo: REPO, ref: SHA, pendingSubtasks: ['activity'] },
+    });
+
+    const treeLimited = makeSource({
+      tree: async (_r, _ref, _rec, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub rate limit reached');
+      },
+    });
+    const insTree = await inspectRepo(
+      { source: treeLimited, budget: new BudgetTracker('standard', { ...DEPTH_PRESETS.standard }) },
+      { repo: REPO, ref: SHA, includeCi: false, sessionId: 'ins-2' },
+    );
+    expect(insTree.continuation).toMatchObject({
+      reason: 'github_rate_limit',
+      retryAfter: RESET_AT.toISOString(),
+      completed: { repo: REPO, pinnedCommitSha: SHA },
+      remaining: { tool: 'ariq_list_tree', repo: REPO, ref: SHA },
+    });
+  });
 });

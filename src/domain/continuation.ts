@@ -18,6 +18,14 @@ export type ResumableToolName =
   | 'ariq_read_file'
   | 'ariq_search_code';
 
+export type InspectSubtaskName =
+  | 'resolveCommitSha'
+  | 'activity'
+  | 'topLevelTree'
+  | 'readme'
+  | 'ciRuns'
+  | 'licenseExcerpt';
+
 export interface ContinuationCheckpoint {
   version: 1;
   reason: InterruptionReason;
@@ -33,15 +41,30 @@ export interface ContinuationCheckpoint {
   remaining: {
     tool: ResumableToolName;
     queries?: string[];
+    perQuery?: number;
     repo?: string;
     ref?: string;
+    readmeMode?: 'none' | 'excerpt' | 'full';
+    includeReadme?: boolean;
+    includeCi?: boolean;
+    pendingSubtasks?: InspectSubtaskName[];
     path?: string;
     pathPrefix?: string;
+    maxEntries?: number;
     query?: string;
     startLine?: number;
     endLine?: number;
+    maxLines?: number;
   };
   nextStep: string;
+}
+
+export function classifyRateLimitReason(
+  message?: string,
+): 'github_rate_limit' | 'github_secondary_rate_limit' {
+  return /secondary rate limit/i.test(message ?? '')
+    ? 'github_secondary_rate_limit'
+    : 'github_rate_limit';
 }
 
 export function buildContinuationNextStep(
@@ -58,7 +81,10 @@ export function buildContinuationNextStep(
     const wait = retryAfter ? `until ${retryAfter}` : 'for the GitHub quota window to reset';
     return `Wait ${wait} (or configure a public-only read-only Fine-grained PAT, remove ARIQ_ANONYMOUS=1, and restart your host), then call ${tool} with the \`remaining\` arguments. Active session time does not burn while idle.`;
   }
-  const suggestDepth = depth === 'quick' ? 'standard' : depth === 'standard' ? 'deep' : 'a fresh sessionId';
+  if (depth === 'deep') {
+    return `ARIQ session budget reached (not a GitHub API rate limit). Call ${tool} with the \`remaining\` arguments using a fresh sessionId.`;
+  }
+  const suggestDepth = depth === 'quick' ? 'standard' : 'deep';
   return `ARIQ session budget reached (not a GitHub API rate limit). Call ${tool} with the \`remaining\` arguments using depth=${suggestDepth} (or a new sessionId).`;
 }
 
