@@ -3,11 +3,18 @@
  * Strict allowlist (`https://api.github.com`), works unauthenticated by default,
  * checks file size before fetching raw blobs, never leaks tokens in errors,
  * and reports every real HTTP call via `onHttpRequest`.
+ *
+ * Public repositories only, fail closed. No confirmation is ever carried from one tool call to the next.
+ * - Repository objects are checked by their own visibility flags.
+ * - Everything inside a repository is requested without the token first, so GitHub itself decides at
+ *   that moment that the content is public. Only when the anonymous quota is used up is the token sent;
+ *   the content is then released only if the repository is confirmed public again after the read.
  */
 
 import {
   SourceError,
   SourceNetworkError,
+  SourceNotPublicError,
   SourceRateLimitedError,
   type CiRunSummary,
   type CodeSearchResponse,
@@ -20,6 +27,7 @@ import type { Candidate } from '../../domain/candidate.ts';
 import { buildPermalink } from '../../domain/evidence.ts';
 import type { ActivityFacts } from '../../domain/health.ts';
 import { assertAllowedGitHubApiUrl, InvalidRepoNameError, parseRepoName, type RepoName } from '../../domain/repo-name.ts';
+import { classifyVisibility } from '../../domain/visibility.ts';
 import { Concurrency, systemClock, type Clock } from './concurrency.ts';
 
 const API_BASE = 'https://api.github.com';
@@ -27,6 +35,10 @@ const JSON_MEDIA = 'application/vnd.github+json';
 const RAW_MEDIA = 'application/vnd.github.raw';
 const MAX_RETRY_WAIT_MS = 5_000;
 const BINARY_SNIFF_BYTES = 4_096;
+/** GitHub asks callers to wait at least this long when a limit comes without a time. */
+const DEFAULT_LIMIT_WAIT_MS = 60_000;
+/** Asks GitHub to leave non-public repositories out, so they cannot take up result slots or counts. */
+const PUBLIC_QUALIFIER = 'is:public';
 
 interface RepoJson {
   full_name: string;
@@ -91,9 +103,18 @@ interface CodeSearchJson {
   items?: Array<{
     path?: string;
     html_url?: string;
+    repository?: unknown;
     text_matches?: Array<{ fragment?: string }>;
   }>;
 }
+
+type RequestInitOptions = {
+  raw?: boolean;
+  textMatch?: boolean;
+  allow?: number[];
+  /** Before a 404 is taken to mean "no such path", check that the repository itself is available. */
+  confirmMissing?: boolean;
+} & RequestOptions;
 
 export class GitHubRestSource implements RepositorySource {
   private readonly token: string | null;
@@ -101,6 +122,12 @@ export class GitHubRestSource implements RepositorySource {
   private readonly clock: Clock;
   private readonly concurrency: Concurrency;
   private readonly userAgent: string;
+  private anonymousPausedUntil = 0;
+  /**
+   * Repository confirmed earlier in the same tool call, which is identified by its abort signal. It only
+   * saves asking twice before a read; what a read may release never depends on it.
+   */
+  private readonly confirmedInCall = new WeakMap<AbortSignal, string>();
 
   constructor(opts: {
     token?: string | null;
@@ -126,34 +153,109 @@ export class GitHubRestSource implements RepositorySource {
 
   async search(query: string, perQuery: number, opts?: RequestOptions): Promise<Candidate[]> {
     const params = new URLSearchParams({
-      q: query,
+      q: `${query} ${PUBLIC_QUALIFIER}`,
       per_page: String(Math.max(1, Math.min(20, perQuery))),
     });
     const res = await this.request(`/search/repositories?${params.toString()}`, opts);
-    const data = (await res.json()) as SearchReposJson;
+    const data = await readJson<SearchReposJson>(res);
     if (!Array.isArray(data.items)) throw new SourceError('Repository search response missing a valid listing.');
-    // One unreadable entry must not discard the whole page; report the page as partial instead.
+    let partial = data.incomplete_results === true;
     const candidates = data.items.flatMap((item) => {
+      const visibility = classifyVisibility(item);
+      if (visibility !== 'public') {
+        // A non-public match is dropped without a count or status change: even "1 hidden" would disclose it.
+        // Missing flags say nothing about any repository, but must not turn into a false "no results".
+        if (visibility === 'unknown') partial = true;
+        return [];
+      }
       try {
         return [toCandidate(item)];
       } catch (error) {
-        if (error instanceof InvalidRepoNameError) return [];
-        throw error;
+        // One unreadable entry must not discard the whole page; report the page as partial instead.
+        if (!(error instanceof InvalidRepoNameError)) throw error;
+        partial = true;
+        return [];
       }
     });
-    if (data.incomplete_results === true || candidates.length < data.items.length) opts?.onPartialSearch?.();
+    if (partial) opts?.onPartialSearch?.();
     return candidates;
   }
 
   async repository(name: RepoName, opts?: RequestOptions): Promise<Candidate> {
-    const res = await this.request(`/repos/${name}`, opts);
-    const data = (await res.json()) as RepoJson;
-    return toCandidate(data);
+    return toCandidate(await this.fetchPublicRepository(name, opts));
+  }
+
+  private async fetchPublicRepository(name: RepoName, opts: RequestOptions = {}): Promise<RepoJson> {
+    const path = `/repos/${name}`;
+    // 403 covers organization sign-on errors, which would otherwise reveal a non-public repository.
+    const init = { ...opts, allow: [403, 404] };
+    const res = (await this.requestWithoutToken(path, init)) ?? (await this.request(path, init));
+    const data = res.ok ? await readJson<RepoJson>(res) : null;
+    if (classifyVisibility(data) !== 'public') throw new SourceNotPublicError();
+    if (opts.signal) this.confirmedInCall.set(opts.signal, name);
+    return data!;
+  }
+
+  /** Every request for something inside a repository goes through here. */
+  private async repoRequest(name: RepoName, suffix: string, opts: RequestInitOptions = {}): Promise<Response> {
+    const path = `/repos/${name}${suffix}`;
+    const open = this.isAuthenticated ? await this.requestWithoutToken(path, opts) : await this.request(path, opts);
+    if (!open) return this.releaseIfPublic(name, opts, () => this.request(path, opts));
+    if (open.ok && opts.signal) this.confirmedInCall.set(opts.signal, name);
+    // Without a token, a missing path and a repository that is missing or not public look the same.
+    if (open.status === 404 && opts.confirmMissing) {
+      await this.fetchPublicRepository(name, { signal: opts.signal, onHttpRequest: opts.onHttpRequest });
+    }
+    return open;
+  }
+
+  /**
+   * For responses obtained with the token. The check before keeps ARIQ from asking for non-public content;
+   * the check after is the one that counts, because the repository may have changed since the first.
+   * It also runs when the read failed, so a failure says nothing about a non-public repository.
+   */
+  private async releaseIfPublic(name: RepoName, opts: RequestOptions, read: () => Promise<Response>): Promise<Response> {
+    const lookup: RequestOptions = { signal: opts.signal, onHttpRequest: opts.onHttpRequest };
+    if (!opts.signal || this.confirmedInCall.get(opts.signal) !== name) await this.fetchPublicRepository(name, lookup);
+    let response: Response | null = null;
+    let failure: SourceError | null = null;
+    try {
+      response = await read();
+    } catch (error) {
+      // Without an HTTP status, or when rate limited, the failure does not come from the repository.
+      if (!(error instanceof SourceError) || error.statusCode === null || error instanceof SourceRateLimitedError) throw error;
+      failure = error;
+    }
+    try {
+      await this.fetchPublicRepository(name, lookup);
+    } catch (error) {
+      await response?.body?.cancel().catch(() => {});
+      throw error;
+    }
+    if (failure) throw failure;
+    return response!;
+  }
+
+  /**
+   * Returns null when there is no token to fall back to anyway, or when the anonymous quota is used up.
+   * Any other limit is GitHub asking for a pause, so it is reported and not worked around with the token.
+   */
+  private async requestWithoutToken(path: string, opts: RequestInitOptions): Promise<Response | null> {
+    if (!this.isAuthenticated || this.clock.now() < this.anonymousPausedUntil) return null;
+    const response = await this.send(path, { ...opts, withoutToken: true });
+    const limit = await this.readLimit(response);
+    if (limit?.secondary) throw rateLimitError(limit.resetAt);
+    if (response.headers.get('x-ratelimit-remaining') === '0') {
+      this.anonymousPausedUntil = this.extractResetDate(response)?.getTime() ?? this.clock.now() + DEFAULT_LIMIT_WAIT_MS;
+      if (limit) return null;
+    }
+    if (limit) throw rateLimitError(limit.resetAt);
+    return this.accept(response, path, opts);
   }
 
   async resolveCommitSha(name: RepoName, ref: string, opts?: RequestOptions): Promise<string> {
-    const res = await this.request(`/repos/${name}/commits/${encodeURIComponent(ref)}`, opts);
-    const data = (await res.json()) as CommitRefJson;
+    const res = await this.repoRequest(name, `/commits/${encodeURIComponent(ref)}`, opts);
+    const data = await readJson<CommitRefJson>(res);
     if (!data.sha || !/^[0-9a-f]{40}$/i.test(data.sha)) {
       throw new SourceError(`GitHub returned invalid commit SHA for ${name}@${ref}`);
     }
@@ -175,25 +277,25 @@ export class GitHubRestSource implements RepositorySource {
           since: since.toISOString(),
           per_page: '1',
         });
-        const commitsRes = await this.request(`/repos/${name}/commits?${commitsParams.toString()}`, {
+        const commitsRes = await this.repoRequest(name, `/commits?${commitsParams.toString()}`, {
           ...opts,
           allow: [409],
         });
         commitsLast90Days = commitsRes.status === 409 ? 0 : await countItemsFromPagination(commitsRes);
       } catch (err) {
-        if (err instanceof SourceRateLimitedError) throw err;
+        if (err instanceof SourceRateLimitedError || err instanceof SourceNotPublicError) throw err;
         commitsLast90Days = null;
       }
     })();
 
     const releaseTask = (async () => {
       try {
-        const relRes = await this.request(`/repos/${name}/releases/latest`, {
+        const relRes = await this.repoRequest(name, `/releases/latest`, {
           ...opts,
           allow: [404],
         });
         if (relRes.ok) {
-          const rel = (await relRes.json()) as ReleaseJson;
+          const rel = await readJson<ReleaseJson>(relRes);
           if (rel.tag_name) {
             latestRelease = {
               tag: rel.tag_name,
@@ -201,7 +303,8 @@ export class GitHubRestSource implements RepositorySource {
             };
           }
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof SourceNotPublicError) throw err;
         latestRelease = null;
       }
     })();
@@ -222,14 +325,14 @@ export class GitHubRestSource implements RepositorySource {
     opts?: RequestOptions,
   ): Promise<{ text: string; path: string; truncated: boolean } | null> {
     const params = new URLSearchParams({ ref });
-    const metaRes = await this.request(`/repos/${name}/readme?${params.toString()}`, {
+    const metaRes = await this.repoRequest(name, `/readme?${params.toString()}`, {
       ...opts,
       allow: [404],
     });
     if (metaRes.status === 404) {
       return null;
     }
-    const meta = (await metaRes.json()) as ContentsMetaJson;
+    const meta = await readJson<ContentsMetaJson>(metaRes);
     const readmePath = meta.path ?? 'README.md';
     const effectiveMaxBytes = Math.max(256, maxBytes);
 
@@ -258,8 +361,8 @@ export class GitHubRestSource implements RepositorySource {
     opts?: RequestOptions,
   ): Promise<{ entries: TreeEntry[]; truncated: boolean }> {
     const query = recursive ? '?recursive=1' : '';
-    const res = await this.request(`/repos/${name}/git/trees/${encodeURIComponent(ref)}${query}`, opts);
-    const data = (await res.json()) as TreeApiJson;
+    const res = await this.repoRequest(name, `/git/trees/${encodeURIComponent(ref)}${query}`, opts);
+    const data = await readJson<TreeApiJson>(res);
     if (!Array.isArray(data.tree) || data.tree.some((item) => !item || typeof item.path !== 'string')) {
       throw new SourceError('Tree response missing a valid listing.');
     }
@@ -285,15 +388,16 @@ export class GitHubRestSource implements RepositorySource {
       .map((seg) => encodeURIComponent(seg))
       .join('/');
     const params = new URLSearchParams({ ref });
-    const metaRes = await this.request(`/repos/${name}/contents/${encodedPath}?${params.toString()}`, {
+    const metaRes = await this.repoRequest(name, `/contents/${encodedPath}?${params.toString()}`, {
       ...opts,
       allow: [404],
+      confirmMissing: true,
     });
     if (metaRes.status === 404) {
       return { kind: 'missing' };
     }
 
-    const body = (await metaRes.json()) as ContentsMetaJson | ContentsMetaJson[];
+    const body = await readJson<ContentsMetaJson | ContentsMetaJson[]>(metaRes);
     if (Array.isArray(body)) {
       const entries = body
         .filter((item): item is ContentsMetaJson & { name: string } => typeof item.name === 'string')
@@ -328,7 +432,7 @@ export class GitHubRestSource implements RepositorySource {
       };
     }
 
-    const rawRes = await this.request(`/repos/${name}/contents/${encodedPath}?${params.toString()}`, {
+    const rawRes = await this.repoRequest(name, `/contents/${encodedPath}?${params.toString()}`, {
       ...opts,
       raw: true,
     });
@@ -347,8 +451,8 @@ export class GitHubRestSource implements RepositorySource {
 
   async ciRuns(name: RepoName, headSha: string, opts?: RequestOptions): Promise<CiRunSummary[]> {
     const params = new URLSearchParams({ head_sha: headSha, per_page: '10' });
-    const res = await this.request(`/repos/${name}/actions/runs?${params.toString()}`, opts);
-    const data = (await res.json()) as WorkflowRunsJson;
+    const res = await this.repoRequest(name, `/actions/runs?${params.toString()}`, opts);
+    const data = await readJson<WorkflowRunsJson>(res);
     if (!Array.isArray(data.workflow_runs) || data.workflow_runs.some((run) =>
       typeof run?.head_sha !== 'string' || run.head_sha.toLowerCase() !== headSha.toLowerCase())) {
       throw new SourceError('Actions response missing a valid commit-scoped listing.');
@@ -374,24 +478,28 @@ export class GitHubRestSource implements RepositorySource {
       return this.treePathFallback(name, query, ref, opts);
     }
 
+    // Code search always needs the token. Matches carry flags, but an empty result has none and would still
+    // say something, so the repository is confirmed as well.
+    // `is:public` is not an option here: GitHub code search does not support it and returns nothing.
     const q = `${query} repo:${name}`;
     const params = new URLSearchParams({ q, per_page: '15' });
-    const res = await this.request(`/search/code?${params.toString()}`, {
+    const res = await this.releaseIfPublic(name, opts ?? {}, () => this.request(`/search/code?${params.toString()}`, {
       ...opts,
       textMatch: true,
       allow: [401, 403],
-    });
+    }));
 
+    // A rate limit was already reported by request(), so this is GitHub declining the search itself.
     if (res.status === 401 || res.status === 403) {
-      if (this.detectRateLimit(res)) {
-        throw new SourceRateLimitedError(this.extractResetDate(res), 'GitHub code search rate limit reached.');
-      }
       return this.treePathFallback(name, query, ref, opts);
     }
 
-    const data = (await res.json()) as CodeSearchJson;
+    const data = await readJson<CodeSearchJson>(res);
     if (!Array.isArray(data.items) || data.items.some((item) => !item || typeof item.path !== 'string')) {
       throw new SourceError('Code-search response missing a valid listing.');
+    }
+    if (data.items.some((item) => classifyVisibility(item.repository) !== 'public')) {
+      throw new SourceNotPublicError();
     }
     const matches = data.items.map((item) => ({
       path: item.path ?? '',
@@ -440,25 +548,24 @@ export class GitHubRestSource implements RepositorySource {
 
   private async request(
     path: string,
-    opts: { raw?: boolean; textMatch?: boolean; allow?: number[] } & RequestOptions = {},
+    opts: RequestInitOptions = {},
   ): Promise<Response> {
     let response = await this.send(path, opts);
-    if (this.detectRateLimit(response)) {
-      const resetAt = this.extractResetDate(response);
-      const waitMs = resetAt ? Math.max(0, resetAt.getTime() - this.clock.now()) : MAX_RETRY_WAIT_MS + 1;
+    let limit = await this.readLimit(response);
+    if (limit) {
+      const waitMs = limit.resetAt ? Math.max(0, limit.resetAt.getTime() - this.clock.now()) : MAX_RETRY_WAIT_MS + 1;
       if (waitMs <= MAX_RETRY_WAIT_MS) {
         await this.clock.sleep(waitMs);
         response = await this.send(path, opts);
+        limit = await this.readLimit(response);
       }
-      if (this.detectRateLimit(response)) {
-        const finalReset = this.extractResetDate(response);
-        throw new SourceRateLimitedError(
-          finalReset,
-          `GitHub rate limit reached${finalReset ? `; resets at ${finalReset.toISOString()}` : ''}`,
-        );
-      }
+      if (limit) throw rateLimitError(limit.resetAt);
     }
 
+    return this.accept(response, path, opts);
+  }
+
+  private accept(response: Response, path: string, opts: RequestInitOptions): Response {
     if (response.ok || opts.allow?.includes(response.status)) {
       return response;
     }
@@ -469,7 +576,7 @@ export class GitHubRestSource implements RepositorySource {
 
   private async send(
     path: string,
-    opts: { raw?: boolean; textMatch?: boolean } & RequestOptions,
+    opts: RequestInitOptions & { withoutToken?: boolean },
   ): Promise<Response> {
     return this.concurrency.run(async () => {
       const targetUrl = assertAllowedGitHubApiUrl(`${API_BASE}${path}`);
@@ -482,7 +589,7 @@ export class GitHubRestSource implements RepositorySource {
         'User-Agent': this.userAgent,
         'X-GitHub-Api-Version': '2022-11-28',
       };
-      if (this.token) {
+      if (this.token && !opts.withoutToken) {
         headers['Authorization'] = `Bearer ${this.token}`;
       }
 
@@ -505,15 +612,17 @@ export class GitHubRestSource implements RepositorySource {
     });
   }
 
-  private detectRateLimit(response: Response): boolean {
-    if (response.status !== 403 && response.status !== 429) {
-      return false;
-    }
-    return (
-      response.headers.get('retry-after') !== null ||
-      response.headers.get('x-ratelimit-remaining') === '0' ||
-      response.status === 429
-    );
+  /** `secondary` means GitHub asked for a pause, as opposed to the hourly quota being used up. */
+  private async readLimit(response: Response): Promise<{ resetAt: Date | null; secondary: boolean } | null> {
+    if (response.status !== 403 && response.status !== 429) return null;
+    const quotaUsedUp = response.headers.get('x-ratelimit-remaining') === '0';
+    const retryAfter = response.headers.get('retry-after') !== null;
+    // Sometimes only the message tells a secondary limit apart. The message is never passed on.
+    const secondary = retryAfter || /secondary rate limit/i.test(await response.clone().text().catch(() => ''));
+    if (!secondary && !quotaUsedUp && response.status !== 429) return null;
+    // While quota is left, the reset header describes the quota and not the pause.
+    const resetAt = !secondary || retryAfter || quotaUsedUp ? this.extractResetDate(response) : null;
+    return { secondary, resetAt: resetAt ?? (secondary ? new Date(this.clock.now() + DEFAULT_LIMIT_WAIT_MS) : null) };
   }
 
   private extractResetDate(response: Response): Date | null {
@@ -532,6 +641,20 @@ export class GitHubRestSource implements RepositorySource {
       }
     }
     return null;
+  }
+}
+
+function rateLimitError(resetAt: Date | null): SourceRateLimitedError {
+  return new SourceRateLimitedError(resetAt, `GitHub rate limit reached${resetAt ? `; resets at ${resetAt.toISOString()}` : ''}`);
+}
+
+/** Parser errors quote the response body, so they are replaced before they can reach a caller. */
+async function readJson<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new SourceError('GitHub returned a response that is not valid JSON.');
+    throw error;
   }
 }
 
@@ -563,7 +686,7 @@ async function countItemsFromPagination(response: Response): Promise<number> {
       }
     }
   }
-  const items = (await response.json()) as unknown[];
+  const items = await readJson<unknown[]>(response);
   return Array.isArray(items) ? items.length : 0;
 }
 

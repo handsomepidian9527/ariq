@@ -85,10 +85,12 @@ node scripts/explore.mjs
 # (Or install into a Node.js project: npm install ./ariq-0.2.0-alpha.4.tgz)
 ```
 
+> **If your GitHub token can read private repositories:** `v0.2.0-alpha.4`, which both options below and above install, can return their contents. Use `ARIQ_ANONYMOUS=1`, or a token that can only read public repositories. The fix is on `main` and not yet in a release.
+
 ### 2. Option B — Clone, install, and build from source
 
 **Runtime prerequisites:** Node.js `>=20`. (Development `npm ci` / `npm test` requires Node.js `^20.19.0 || ^22.12.0 || >=24.0.0` for Vitest 4.)
-**Optional auth:** Works unauthenticated (`ARIQ_ANONYMOUS=1`). For higher GitHub REST limits and full-text `ariq_search_code`, provide a read-only public token via `ARIQ_GITHUB_TOKEN` or `gh auth login` (omit `ARIQ_ANONYMOUS=1`).
+**Optional auth:** Works unauthenticated (`ARIQ_ANONYMOUS=1`). For more requests than GitHub allows anonymously and for full-text `ariq_search_code`, provide a read-only public token via `ARIQ_GITHUB_TOKEN` or `gh auth login` (omit `ARIQ_ANONYMOUS=1`).
 
 ```bash
 git clone --branch v0.2.0-alpha.4 --depth 1 https://github.com/handsomepidian9527/ariq.git
@@ -258,6 +260,7 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 
 - **Manual-only by policy:** The `ariq` skill carries `disable-model-invocation: true` (Claude Code), `allow_implicit_invocation: false` (Codex), and manual-only rules (Antigravity). This is host policy, not authentication — never expose the stdio server over a shared network.
 - **Read-only & ephemeral:** Never clones, installs, executes, forks, or writes persistent history/caches. `ariq_explore` keeps up to 24 in-memory sessions with 30-minute idle expiry.
+- **Public repositories only:** Private and internal repositories are never returned, even when your token can read them; if GitHub does not confirm that a repository is public, ARIQ refuses it. Repository contents are read without a token first. If you set one, and not `ARIQ_ANONYMOUS=1`, it is used for searches, and for contents once GitHub's anonymous quota runs out. The extra visibility checks count against the session budget. **The `v0.2.0-alpha.4` release does not have this protection yet** (see the quick start). Details and limits: [SECURITY.md](./SECURITY.md#public-repositories-only).
 - **Privacy filter & SSRF allowlist:** Blocks local paths, emails, private IPs/localhost, secret token patterns, and long transcripts; outbound HTTP is strictly restricted to `https://api.github.com`.
 - **Untrusted external data:** READMEs and code slices are wrapped in `<<<UNTRUSTED_EXTERNAL_DATA ...>>>` delimiters with injection-pattern detection and line-preserving secret redaction.
 - **Token cost honesty:** `quick` mode, `readmeMode="none"`, `outputMode="receipt"`, and concise MCP tool descriptions reduce avoidable wire/context overhead, **but ARIQ has NOT proven overall end-to-end token savings compared to native AI hosts.** Measure actual billed tokens on your own host and tasks.
@@ -288,6 +291,7 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 | Codex project `doctor --host-cli` exits `2` | Codex keeps project `.codex/config.toml` inactive until trusted | Mark the project trusted inside Codex CLI itself, or use `--scope user` if you explicitly want user-wide registration. |
 | `Antigravity MCP configuration is user-scoped` | Passed `--host antigravity --scope project` | Use `--host antigravity --scope user` explicitly for MCP + skill, or `npm run install:agy` for project-only skills. |
 | GitHub `rate_limited` status | Anonymous GitHub REST API quota reached | Retry later, or provide a read-only public token via `ARIQ_GITHUB_TOKEN` / `gh auth login` (and omit `ARIQ_ANONYMOUS=1`). |
+| `Repository not available: it was not found, or GitHub did not confirm that it is public` | Misspelled name, a private or internal repository, or visibility information from GitHub that is missing or contradictory | Check the name. ARIQ reads public repositories only, and does not say which case applies. |
 | Stale `.ariq-scoped-manager.lock` | Previous install/update crashed or received `SIGKILL` | Check no `ariq` process is running, inspect the target files, then delete the lock file manually. |
 | `node scripts/demo.mjs` fails on unpacked `.tgz` | `demo.mjs` imports `@modelcontextprotocol/sdk` (not bundled in `.tgz`) | Run the zero-dependency `node scripts/explore.mjs` instead, or run `npm ci` from a source clone before `npm run demo`. |
 

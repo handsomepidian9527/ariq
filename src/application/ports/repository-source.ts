@@ -85,6 +85,24 @@ export class SourceAuthRequiredError extends SourceError {
   }
 }
 
+/**
+ * One message for missing, private, internal and unconfirmed repositories, so a caller cannot
+ * learn from the error that a non-public repository exists.
+ */
+export class SourceNotPublicError extends SourceError {
+  override name = 'SourceNotPublicError';
+  constructor() {
+    super(
+      'Repository not available: it was not found, or GitHub did not confirm that it is public. ARIQ reads public repositories only.',
+      404,
+    );
+  }
+}
+
+/**
+ * Implementations must enforce the public-repositories-only policy themselves: return nothing
+ * from, and nothing about, a repository that is not confirmed public.
+ */
 export interface RepositorySource {
   readonly isAuthenticated: boolean;
   readonly authMode: 'authenticated' | 'unauthenticated';

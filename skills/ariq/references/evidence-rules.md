@@ -26,6 +26,7 @@ Every factual claim in an ARIQ report must carry:
 
 - Do **not** discard low-star repositories solely because of star count.
 - Do **not** claim "nobody has built this." When empty, list the exact sources checked and queries run.
+- `Repository not available` means not found **or** not confirmed public. Report it as unavailable; do not guess which, and do not fetch the repository another way unless the user asks.
 - Always distinguish: `empty` vs `rate_limited` vs `failed` vs `not_configured` vs `degraded_unauthenticated` vs `privacy_rejected` vs `budget_capped`.
 - Always distinguish **User-confirmed requirements**, **Research findings**, **AI recommendations**, and **Unverified assumptions**. Never promote AI-proposed performance targets, specs, or timelines into user-confirmed requirements or acceptance criteria.
 

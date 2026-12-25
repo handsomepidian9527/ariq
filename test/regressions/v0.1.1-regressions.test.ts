@@ -124,6 +124,8 @@ describe('ARIQ v0.1.1 regressions', () => {
             html_url: 'https://github.com/acme/demo',
             description: 'Demo',
             stargazers_count: 10,
+            private: false,
+            visibility: 'public',
             pushed_at: '2026-12-15T00:00:00Z',
             created_at: '2025-01-01T00:00:00Z',
             license: { spdx_id: 'NOASSERTION' },
