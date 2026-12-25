@@ -250,12 +250,13 @@ export interface JsonEditResult {
 }
 
 /**
- * Surgically inserts, updates, or removes `mcpServers.ariq` in Antigravity's
- * `mcp_config.json` without re-serializing unrelated fields. Verifies post-edit
- * byte-for-byte equality of the raw JSON slice for every unrelated top-level key
- * and every unrelated `mcpServers.*` entry (fail-closed against precision loss).
+ * Surgically inserts, updates, or removes `mcpServers.ariq` in shared MCP JSON configs
+ * (Claude Code `.mcp.json` and Antigravity `mcp_config.json`) without re-serializing
+ * unrelated fields. Verifies post-edit byte-for-byte equality of the raw JSON slice for
+ * every unrelated top-level key and every unrelated `mcpServers.*` entry (fail-closed
+ * against precision loss).
  */
-export function editAntigravityJsonConfig(
+export function editMcpJsonConfig(
   beforeText: string | null,
   entryOrUndefined: unknown,
   opts: { configCreated: boolean; mcpServersCreated: boolean },
@@ -350,3 +351,6 @@ export function editAntigravityJsonConfig(
     mcpServersCreated: removing ? false : !beforeInfo.hasMcpServers,
   };
 }
+
+/** Backwards-compatible alias for callers using the previous helper name. */
+export const editAntigravityJsonConfig = editMcpJsonConfig;

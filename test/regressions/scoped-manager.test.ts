@@ -434,4 +434,10 @@ describe('explicit scoped lifecycle',()=>{
   expect(parseAgyMcpListMatch(header+'ariq-other  stdio  disabled\nariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(true);
   expect(parseAgyMcpListMatch('No MCP servers configured.\n',entry)).toBe(false);
  });
+ it('exports editMcpJsonConfig and keeps editAntigravityJsonConfig as an identical alias',async()=>{
+  // @ts-expect-error built bundle without .d.ts
+  const parsers=await import('../../dist/config-parsers.mjs');
+  expect(typeof parsers.editMcpJsonConfig).toBe('function');
+  expect(parsers.editAntigravityJsonConfig).toBe(parsers.editMcpJsonConfig);
+ });
 });

@@ -430,4 +430,44 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     expect(v.queryOutcomes[0]!.relaxed!.unmatchedTermsBasis).toBeUndefined();
     expect(v.budget.sessionGaps).toBeUndefined();
   });
+
+  it('records a gap and sessionGaps when request budget skips an eligible relaxed retry', async () => {
+    const { source, requests } = arrange();
+    const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxRequests: 1 });
+    const v = await searchRepos({ source, budget }, { queries: [LONG], relaxEmpty: true });
+    expect(requests).toHaveLength(1);
+    expect(v.queryOutcomes[0]!.relaxed).toBeUndefined();
+    expect(v.gaps.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.gaps.join(' ')).toContain('request budget exhausted');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('request budget exhausted');
+  });
+
+  it('records a gap and sessionGaps when active time budget skips an eligible relaxed retry', async () => {
+    let now = 1_000_000;
+    const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxDurationMs: 1_000 }, () => now);
+    const source = makeStubSource(async (_q, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      now += 1_500;
+      return [];
+    });
+    const v = await searchRepos({ source, budget }, { queries: [LONG], relaxEmpty: true });
+    expect(v.queryOutcomes[0]!.relaxed).toBeUndefined();
+    expect(v.gaps.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.gaps.join(' ')).toContain('active time budget reached');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('active time budget reached');
+  });
+
+  it('records a gap with deduplicated count when per-call retry cap skips eligible relaxed retries', async () => {
+    const source = makeStubSource(async (_q, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      return [];
+    });
+    // 5 empty relaxable queries where two share prefix "aa bb cc" -> 4 unique retries -> 1 skipped by cap of 3
+    const queries = ['aa bb cc dd', 'aa bb cc ee', 'ff gg hh ii', 'jj kk ll mm', 'nn oo pp qq'];
+    const v = await searchRepos({ source, budget: standard() }, { queries, relaxEmpty: true });
+    expect(v.gaps.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.gaps.join(' ')).toContain('per-call retry cap of 3 reached');
+  });
 });
