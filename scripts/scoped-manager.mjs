@@ -286,7 +286,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   ) {
     bad(help);
   }
-  const { parseTomlConfig, inspectJsonConfig, editAntigravityJsonConfig } = await loadParsers();
+  const { parseTomlConfig, inspectJsonConfig, editMcpJsonConfig } = await loadParsers();
 
   const { dir, skill, config } = layout(host, root);
   const runtime = path.join(dir, 'server.mjs');
@@ -581,7 +581,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   } else {
     // Claude .mcp.json and Antigravity mcp_config.json: lossless surgical edit via jsonc-parser,
     // preserving raw slices of all unrelated fields (including integers beyond MAX_SAFE_INTEGER).
-    const editResult = editAntigravityJsonConfig(
+    const editResult = editMcpJsonConfig(
       cs ? text : null,
       remove ? undefined : entry,
       { configCreated, mcpServersCreated },
