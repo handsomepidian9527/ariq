@@ -8,7 +8,7 @@ import { GitHubRestSource } from './infrastructure/github/github-rest-source.ts'
 import { resolveOptionalToken } from './infrastructure/github/token.ts';
 import { createAriqMcpServer } from './infrastructure/mcp/server.ts';
 
-const VERSION = '0.2.0-alpha.4';
+const VERSION = '0.2.0-alpha.5';
 
 async function main(): Promise<void> {
   const source = async () => {

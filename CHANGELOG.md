@@ -4,12 +4,22 @@ All notable changes to **ARIQ** (*Adaptive Research, Inquiry & Questioning*) wil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0-alpha.5] - 2026-12-25
+
+Security release. Upgrade if you use ARIQ with a GitHub token that can read private or internal repositories.
 
 ### Security
 - ARIQ now reads public repositories only. Previously, a token that could read private or internal repositories let them appear in search results and be inspected or read. Repositories that GitHub does not confirm as public are refused, with the same message as repositories that do not exist. Repository content is now read without the token until GitHub's anonymous quota runs out; after that, and for code search, extra visibility checks count against the session budget. See `SECURITY.md`.
 - GitHub's secondary rate limits are recognised even when only the error message identifies them. They are reported as a rate limit, and the token is not used to get around them.
 - `ariq_search_code` rejects unquoted `repo:`, `org:`, `user:`, and `enterprise:` in the query, which could widen the search beyond the given repository.
+
+### Fixed
+- `ariq_explore` now flags a preference that is reported both as recalled from earlier and as confirmed now without a recorded answer, and the skill tells hosts never to treat recalled preferences as current requirements.
+- Zero-hit search retries no longer add a "No GitHub matches" message when the retry itself failed or was limited, list each dropped word once, and state that `unmatchedTerms` checks only name, description, and topics (`unmatchedTermsBasis`).
+
+### Notes
+- Code search and, once GitHub's anonymous quota is used up, repository reads cost more requests than in `v0.2.0-alpha.4`. Session budgets are unchanged, so heavy users with a token may reach them sooner. See the table in `SECURITY.md`.
+- The refusal of private and internal repositories was tested with synthetic data only, not with a real private repository.
 
 ## [0.2.0-alpha.4] - 2026-12-25
 

@@ -4,6 +4,27 @@
 
 ---
 
+## [2026-12-25] 準備 v0.2.0-alpha.5 安全修正候選版（未建立 Tag、未發布，待 Jarvis 最終確認）
+
+### 摘要
+PR #24 以 merge commit `8967672` 合併至 `main`：ARIQ 只讀取 GitHub 確認為公開的 repo。`v0.2.0-alpha.4` 與更早版本沒有這項保護，Token 讀得到的私有或內部 repo 內容可能會回傳。候選版另含已合併的 PR #15（`relaxed` 重試診斷）與 PR #22（回想的偏好不得當成目前需求）。PR #21 的研究資料不在打包內容中；PR #23 未包含。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 實際執行）
+- **`npm run check`：** exit 0，`434/434` 測試通過。
+- **打包後的伺服器，合成 GitHub 對照：** `alpha.4` 的 5 個 GitHub 工具都會回傳私有、內部與標示不明 repo 的內容；`alpha.5` 全部拒絕，公開 repo 仍可正常使用。同一次呼叫中途轉為私有的每個時點也沒有洩漏。
+- **安裝流程（隔離 HOME）：** Codex、Claude Code、Antigravity 的安裝、`alpha.4` → `alpha.5` 升級、`doctor` 與卸載皆成功。
+
+### 未驗證
+- 真實私有或內部 repo（依指示不測）；真實 GitHub 上匿名額度用完後切換 Token，以及次級限流。
+- Claude Code 核准後連線、各宿主活體對話、Codex CLI registry、Windows。
+
+### 後續修正清單（皆不會洩漏私有內容，不阻擋 `alpha.5`）
+1. **README 提示原因不正確：** `src/application/inspect-repo.ts` 在沒有取得 README 時，一律提示是 `readmeMode="none"`。repo 沒有 README、README 被擋下或讀取失敗時，應說明實際原因。
+2. **檔案可能誤報不存在：** 匿名讀檔得到 404 後、確認公開之前，repo 剛好轉為公開，會回報 `File not found`。可在確認公開後重讀一次，並計入請求預算。
+3. **程式碼搜尋結果未核對 repo：** `searchCode()` 只確認每筆結果為公開，沒有確認它屬於指定的 repo。應比對 `repository.full_name`，不符時拒絕或標示為 `partial`；改名轉址的 repo 需一併處理。
+
+---
+
 ## [2026-12-25] PR #15 採納 CodeRabbit 建議 #1、#3（本地驗證 `302/302` 通過，待遠端 CI 全綠後合併；建議 #2 暫緩於 Issue #14 追蹤，不升版發布、不關閉 #14）
 
 ### 摘要
