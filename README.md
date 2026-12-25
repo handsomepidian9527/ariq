@@ -7,9 +7,9 @@
 ARIQ is a manually invoked, read-only research companion for developers and AI agents.
 It helps you discover what already exists, what you might have overlooked, and what is actually worth building — formerly developed under the working name **Needle**.
 
-[繁體中文](./README.zh-TW.md) · [Quick Start](#quick-start) · [Compatibility](#compatibility-matrix) · [Migrating from Needle](#migrating-from-needle) · [Vision](#vision--why-we-built-this) · [Limitations](#current-limitations) · [Changelog](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.4.md)
+[繁體中文](./README.zh-TW.md) · [Quick Start](#quick-start) · [Compatibility](#compatibility-matrix) · [Migrating from Needle](#migrating-from-needle) · [Vision](#vision--why-we-built-this) · [Limitations](#current-limitations) · [Changelog](./CHANGELOG.md) · [Release Notes](./docs/RELEASE_NOTES_v0.2.0-alpha.5.md)
 
-> **Status:** `v0.2.0-alpha.4` (Public Alpha) · MIT License · Node.js `>=20` runtime · Read-only & zero mandatory API keys · Single primary skill (`ariq`)
+> **Status:** `v0.2.0-alpha.5` (Public Alpha) · MIT License · Node.js `>=20` runtime · Read-only & zero mandatory API keys · Single primary skill (`ariq`)
 
 ```text
 You:    /ariq quick I want to improve form state handling, not sure which approach fits
@@ -72,20 +72,20 @@ A Skill being installed, an MCP server being registered, the local runtime respo
 
 ### 1. Option A — Install from GitHub Release tarball (recommended for quick trial)
 
-Download `ariq-0.2.0-alpha.4.tgz` and `SHA256SUMS.txt` from the [`v0.2.0-alpha.4` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.4):
+Download `ariq-0.2.0-alpha.5.tgz` and `SHA256SUMS.txt` from the [`v0.2.0-alpha.5` GitHub Release](https://github.com/handsomepidian9527/ariq/releases/tag/v0.2.0-alpha.5):
 
 ```bash
 # Verify SHA-256 checksum (Linux: sha256sum -c SHA256SUMS.txt)
 shasum -a 256 -c SHA256SUMS.txt
 
 # Unpack and run directly (includes built dist/server.mjs and dist/config-parsers.mjs)
-tar -xzf ariq-0.2.0-alpha.4.tgz
+tar -xzf ariq-0.2.0-alpha.5.tgz
 cd package
 node scripts/explore.mjs
-# (Or install into a Node.js project: npm install ./ariq-0.2.0-alpha.4.tgz)
+# (Or install into a Node.js project: npm install ./ariq-0.2.0-alpha.5.tgz)
 ```
 
-> **If your GitHub token can read private repositories:** `v0.2.0-alpha.4`, which both options below and above install, can return their contents. Use `ARIQ_ANONYMOUS=1`, or a token that can only read public repositories. The fix is on `main` and not yet in a release.
+> **Upgrade from `v0.2.0-alpha.4` or earlier:** if your GitHub token can read private repositories, those releases can return their contents. `v0.2.0-alpha.5` reads public repositories only. Until you upgrade, use `ARIQ_ANONYMOUS=1`, or a token that can only read public repositories. If you installed with the scoped manager, run its `update` command from the new package, then restart your AI host.
 
 ### 2. Option B — Clone, install, and build from source
 
@@ -93,7 +93,7 @@ node scripts/explore.mjs
 **Optional auth:** Works unauthenticated (`ARIQ_ANONYMOUS=1`). For more requests than GitHub allows anonymously and for full-text `ariq_search_code`, provide a read-only public token via `ARIQ_GITHUB_TOKEN` or `gh auth login` (omit `ARIQ_ANONYMOUS=1`).
 
 ```bash
-git clone --branch v0.2.0-alpha.4 --depth 1 https://github.com/handsomepidian9527/ariq.git
+git clone --branch v0.2.0-alpha.5 --depth 1 https://github.com/handsomepidian9527/ariq.git
 cd ariq
 npm ci && npm run check
 ```
@@ -222,12 +222,12 @@ Note: ARIQ reads optional credentials from `ARIQ_GITHUB_TOKEN` or `$XDG_CONFIG_H
 
 | Capability | Antigravity (`agy 1.6.3`) | Codex CLI (`0.172.0-alpha.2`) | Claude Code (`2.1.355`) |
 |---|---|---|---|
-| **Manifest / plugin validation** | **Verified on `alpha.4`** (`agy plugin validate --strict`: `findings: []`, `skills: 1`, `mcpServers: 1`, `rules: 1`) | Partial (`.codex-plugin/plugin.json` prepared) | Partial (`.claude-plugin/plugin.json` prepared) |
-| **Scoped lifecycle & migration** | **Verified on `alpha.4`** (user-scope tarball lifecycle, zero residue) | **Tarball lifecycle verified on `alpha.4`**; CLI registry verified on `alpha.3` (not re-run on `alpha.4`) | **Verified on `alpha.4`** (lossless `.mcp.json` merge, `alpha.3` → `alpha.4` upgrade, detached uninstall, `doctor --host-cli` pending/rejected/preflight) |
-| **MCP tool discovery (`7` default `ariq_*` tools)** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | Partial (`claude -p` init lists `connected` + 7 tools during format capture; **approved interactive connection not yet verified**) |
-| **Casual-chat non-trigger** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | **Not yet verified** |
-| **Direct `/ariq search quick`** | Live ACP verified on `alpha.3` (**not re-run on `alpha.4`**) | Not yet verified | **Not yet verified** |
-| **Multi-turn `/ariq` exploration** | Live ACP verified on `alpha.2` (`agy 1.6.2`, **not re-run on `alpha.4`**) | Not yet verified | **Not yet verified** |
+| **Manifest / plugin validation** | **Verified on `alpha.5`** (`agy plugin validate --strict`: `findings: []`, `skills: 1`, `mcpServers: 1`, `rules: 1`) | Partial (`.codex-plugin/plugin.json` prepared) | Partial (`.claude-plugin/plugin.json` prepared) |
+| **Scoped lifecycle & migration** | **Verified on `alpha.5`** (user-scope tarball lifecycle, `alpha.4` → `alpha.5` upgrade) | **Tarball lifecycle and `alpha.4` → `alpha.5` upgrade verified on `alpha.5`** (without Codex CLI); CLI registry verified on `alpha.3` (not re-run since) | **Verified on `alpha.5`** (`.mcp.json` merge, `alpha.4` → `alpha.5` upgrade, uninstall, `doctor --host-cli` pending); detached uninstall and rejected/preflight states verified on `alpha.4` |
+| **MCP tool discovery (`7` default `ariq_*` tools)** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | Partial (`claude -p` init lists `connected` + 7 tools during format capture; **approved interactive connection not yet verified**) |
+| **Casual-chat non-trigger** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | **Not yet verified** |
+| **Direct `/ariq search quick`** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | **Not yet verified** |
+| **Multi-turn `/ariq` exploration** | Live ACP verified on `alpha.2` (`agy 1.6.2`, **not re-run since**) | Not yet verified | **Not yet verified** |
 | **Abnormal disclosures (`ariq_explore`)** | Verified via stdio JSON-RPC | Not yet verified | Not yet verified |
 
 See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs/mcp-compatibility.md](./docs/mcp-compatibility.md) for exact versioned evidence and proxy details.
@@ -260,7 +260,7 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 
 - **Manual-only by policy:** The `ariq` skill carries `disable-model-invocation: true` (Claude Code), `allow_implicit_invocation: false` (Codex), and manual-only rules (Antigravity). This is host policy, not authentication — never expose the stdio server over a shared network.
 - **Read-only & ephemeral:** Never clones, installs, executes, forks, or writes persistent history/caches. `ariq_explore` keeps up to 24 in-memory sessions with 30-minute idle expiry.
-- **Public repositories only:** Private and internal repositories are never returned, even when your token can read them; if GitHub does not confirm that a repository is public, ARIQ refuses it. Repository contents are read without a token first. If you set one, and not `ARIQ_ANONYMOUS=1`, it is used for searches, and for contents once GitHub's anonymous quota runs out. The extra visibility checks count against the session budget. **The `v0.2.0-alpha.4` release does not have this protection yet** (see the quick start). Details and limits: [SECURITY.md](./SECURITY.md#public-repositories-only).
+- **Public repositories only:** Private and internal repositories are never returned, even when your token can read them; if GitHub does not confirm that a repository is public, ARIQ refuses it. Repository contents are read without a token first. If you set one, and not `ARIQ_ANONYMOUS=1`, it is used for searches, and for contents once GitHub's anonymous quota runs out. The extra visibility checks count against the session budget. This applies from `v0.2.0-alpha.5` on; earlier releases do not have it. Details and limits: [SECURITY.md](./SECURITY.md#public-repositories-only).
 - **Privacy filter & SSRF allowlist:** Blocks local paths, emails, private IPs/localhost, secret token patterns, and long transcripts; outbound HTTP is strictly restricted to `https://api.github.com`.
 - **Untrusted external data:** READMEs and code slices are wrapped in `<<<UNTRUSTED_EXTERNAL_DATA ...>>>` delimiters with injection-pattern detection and line-preserving secret redaction.
 - **Token cost honesty:** `quick` mode, `readmeMode="none"`, `outputMode="receipt"`, and concise MCP tool descriptions reduce avoidable wire/context overhead, **but ARIQ has NOT proven overall end-to-end token savings compared to native AI hosts.** Measure actual billed tokens on your own host and tasks.
@@ -274,8 +274,8 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 - **Host-reported receipts:** `ariq_explore` never fetches URLs itself; it records what the host claims it observed and inspected.
 - **URL conservatism:** `ariq_explore` rejects URLs containing query strings, encoded delimiters, or secret-like fragments. Keep necessary query-bearing links in the host's own notes.
 - **No automatic cross-host guarantees:** Manual-only enforcement depends on the host respecting skill frontmatter and rules.
-- **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.4` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
-- **Unverified hosts & platforms:** Claude Code approved interactive connection & live chats, Codex CLI live model chats, and Windows permissions/paths have **not** yet been verified on `v0.2.0-alpha.4`. Antigravity live ACP was verified on `v0.2.0-alpha.3` and was not re-run on `v0.2.0-alpha.4`.
+- **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.5` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
+- **Unverified hosts & platforms:** Claude Code approved interactive connection & live chats, Codex CLI live model chats, and Windows permissions/paths have **not** yet been verified on `v0.2.0-alpha.5`. Antigravity live ACP was verified on `v0.2.0-alpha.3` and has not been re-run since.
 - **No proven advantage or token savings:** ARIQ does **not** claim to save total billed tokens or improve overall answer quality compared to native AI assistants.
 
 ---
@@ -310,7 +310,7 @@ ARIQ is built around three distinct information gaps:
 
 ### What Works Today vs. Long-Term Vision
 
-| Area | Available Today (`v0.2.0-alpha.4`) | Long-Term Vision (Not Yet Achieved) |
+| Area | Available Today (`v0.2.0-alpha.5`) | Long-Term Vision (Not Yet Achieved) |
 |---|---|---|
 | Discovery | Manual GitHub REST search + host-assisted `ariq_explore` receipts | Proactively surfacing technical routes the user never thought to ask about |
 | Low-star tools | No star-count cutoff + round-robin query merging | Reliable discovery of genuinely useful, low-visibility open-source tools |
