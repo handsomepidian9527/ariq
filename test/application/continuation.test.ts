@@ -293,6 +293,36 @@ describe('zero-disk-write continuation checkpoints', () => {
       retryAfter: RESET_AT.toISOString(),
       remaining: { tool: 'ariq_search_repos', queries: ['alpha beta gamma'], perQuery: 15 },
     });
+
+    // Secondary rate limit on relaxed retry and on inspectRepo subrequest
+    const relaxedSecondary = makeSource({
+      search: async (q, _p, opts) => {
+        opts?.onHttpRequest?.();
+        if (q.split(/\s+/).length <= 3) {
+          throw new SourceRateLimitedError(RESET_AT, 'GitHub secondary rate limit reached');
+        }
+        return [];
+      },
+    });
+    const srSec = await searchRepos(
+      { source: relaxedSecondary, budget: new BudgetTracker('standard', { ...DEPTH_PRESETS.standard }) },
+      { queries: ['alpha beta gamma delta epsilon'], relaxEmpty: true, sessionId: 'rel-sec' },
+    );
+    expect(srSec.continuation?.reason).toBe('github_secondary_rate_limit');
+    expect(srSec.continuation?.nextStep).not.toContain('PAT');
+
+    const inspectSecondary = makeSource({
+      activity: async (_r, _s, _o, opts) => {
+        opts?.onHttpRequest?.();
+        throw new SourceRateLimitedError(RESET_AT, 'GitHub secondary rate limit reached');
+      },
+    });
+    const insSec = await inspectRepo(
+      { source: inspectSecondary, budget: new BudgetTracker('standard', { ...DEPTH_PRESETS.standard }) },
+      { repo: REPO, ref: SHA, includeCi: false, sessionId: 'ins-sec' },
+    );
+    expect(insSec.continuation?.reason).toBe('github_secondary_rate_limit');
+    expect(insSec.continuation?.nextStep).not.toContain('PAT');
   });
 
   it('tracks inspectRepo caught subrequest interruptions with retryAfter and targets leaf tool when only tree failed', async () => {

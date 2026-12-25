@@ -166,7 +166,7 @@ async function runInspectRepo(
             source.resolveCommitSha(repo, effectiveRef, opts),
           );
         } catch (err) {
-          if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+          if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError || controller.signal.aborted) {
             recordSubInterruption('resolveCommitSha', err);
           }
           scope.addGap(`Could not resolve pinned commit SHA for ${repo}@${effectiveRef}: ${safeMsg(err)}`);
@@ -210,7 +210,7 @@ async function runInspectRepo(
             activity = res;
           })
           .catch((err) => {
-            if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+            if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError || controller.signal.aborted) {
               recordSubInterruption('activity', err);
             }
             if (err instanceof SourceRateLimitedError) {
@@ -236,10 +236,15 @@ async function runInspectRepo(
               }
             })
             .catch((err) => {
-              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError || controller.signal.aborted) {
                 recordSubInterruption('topLevelTree', err);
               }
-              topLevelTreeStatus = err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
+              topLevelTreeStatus =
+                err instanceof SourceRateLimitedError
+                  ? 'rate_limited'
+                  : err instanceof RequestBudgetError || controller.signal.aborted
+                    ? 'budget_capped'
+                    : 'failed';
               scope.addGap(`Top-level tree unavailable for ${repo}: ${safeMsg(err)}`);
             }),
         );
@@ -273,7 +278,7 @@ async function runInspectRepo(
               };
             })
             .catch((err) => {
-              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError || controller.signal.aborted) {
                 recordSubInterruption('readme', err);
               }
               scope.addGap(`README unavailable for ${repo}: ${safeMsg(err)}`);
@@ -296,11 +301,16 @@ async function runInspectRepo(
               };
             })
             .catch((err) => {
-              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+              if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError || controller.signal.aborted) {
                 recordSubInterruption('ciRuns', err);
               }
               ciRuns = {
-                status: err instanceof RequestBudgetError ? 'budget_capped' : err instanceof SourceRateLimitedError ? 'rate_limited' : 'failed',
+                status:
+                  err instanceof SourceRateLimitedError
+                    ? 'rate_limited'
+                    : err instanceof RequestBudgetError || controller.signal.aborted
+                      ? 'budget_capped'
+                      : 'failed',
                 scopeNote: `CI run lookup unavailable: ${safeMsg(err)}`,
                 runs: [],
               };
@@ -349,7 +359,7 @@ async function runInspectRepo(
               };
             }
           } catch (err) {
-            if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError) {
+            if (err instanceof SourceRateLimitedError || err instanceof RequestBudgetError || controller.signal.aborted) {
               recordSubInterruption('licenseExcerpt', err);
             }
             scope.addGap(`Auto-read of ${licensePath} failed for ${repo}: ${safeMsg(err)}`);
