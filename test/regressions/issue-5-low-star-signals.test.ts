@@ -108,8 +108,18 @@ describe('issue 5: low-star discovery with explained demotion', () => {
   });
 
   it('shows single-day history without changing the order', async () => {
-    const {result} = await run([newTool, useful]);
-    expect(result.candidates.map(c => [c.name, c.singleDayHistory])).toEqual([['solo/one-evening', true], ['solo/meter-reader', undefined]]);
+    for (const order of [[newTool, useful], [useful, newTool]]) {
+      const {result} = await run(order);
+      expect(result.candidates.map(c => [c.name, c.singleDayHistory])).toEqual(order.map(o => [o.full_name, o === newTool ? true : undefined]));
+    }
+  });
+
+  it('treats a long description made only of spaces as no description', async () => {
+    const blank = ' '.repeat(300);
+    const {result} = await run([{...emptyTemplate, description: blank}, {...shell, description: blank}, useful]);
+    expect(result.candidates.map(c => c.name)).toEqual([useful.full_name, emptyTemplate.full_name, shell.full_name]);
+    expect(result.candidates[1]!.demotedFor).toContain('undescribed_template');
+    expect(result.candidates[2]!.demotedFor).toContain('empty_shell');
   });
 
   it.each([null, undefined])('does not claim single-day history when the push date is %s', async pushed_at => {

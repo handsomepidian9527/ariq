@@ -136,7 +136,7 @@ export function mergeResultsWithStats(
           matchedQueries: [batch.query],
           bestRankInBatch: rankInBatch,
           firstBatchIndex: batchIndex,
-          demotedFor: demotionReasons(shortened),
+          demotedFor: demotionReasons(candidate), // before shortening, which turns a long blank description into "…"
         });
       }
     });
