@@ -24,8 +24,13 @@ async function search(q) {
 }
 async function readmeLinks(repo) {
   if (db.readmes[repo] && !db.readmes[repo].status.startsWith('failed')) return db.readmes[repo];
-  // One request per README, so that arm C stays within three. Other file names count as unavailable.
-  const r = await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/README.md`).catch(() => ({ok: false, status: 0}));
+  // One request per README, whatever its file name, so that arm C stays within three.
+  const r = await fetch(`https://api.github.com/repos/${repo}/readme`, {headers: {accept: 'application/vnd.github.raw+json', 'user-agent': 'unknown-unknowns-eval'}}).catch(() => ({ok: false, status: 0}));
+  if (r.status === 403 || r.status === 429) { // anonymous limit: 60 per hour; nothing is recorded for this README
+    const reset = Number(r.headers.get('x-ratelimit-reset')) * 1000;
+    console.error(`README requests refused by GitHub (HTTP ${r.status}). Run the same command again ${reset ? `after ${new Date(reset).toISOString()}` : 'later'} to continue.`);
+    process.exit(1);
+  }
   const body = r.ok ? await r.text() : null;
   const links = body === null ? [] : [...new Set([...body.matchAll(/github\.com\/([\w.-]+\/[\w.-]+)/gi)].map(m => m[1].toLowerCase().replace(/\.git$/, '').replace(/\.$/, '')))];
   db.readmes[repo] = {status: r.ok ? 'ok' : r.status === 404 ? 'unavailable' : `failed_${r.status}`, links}; save(); return db.readmes[repo];

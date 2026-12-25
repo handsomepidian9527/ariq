@@ -96,11 +96,11 @@ to the dev rule (net at least +4) if every affected task had counted as found fo
 | B solution classes | 11 of 150 dev queries, in 9 tasks, had 4-5 words instead of 1-3. So did 5 holdout B queries, which were never run | -7 | +1, still fails |
 | M mixed | Uses B's first query, too long in 4 tasks | -1 | +3, still fails |
 | C curated lists | The same 4 tasks, and more than three requests in some (below) | -10 | -6, still fails |
-| P topic pivot | In 6 tasks the first search was empty, so there were no topics. The script used A's other two queries instead, which the plan does not mention | -1 | Without that fallback these 6 tasks find nothing, as they did with it: still -1 |
+| P topic pivot | In 6 tasks there was no topic to use, so the script ran A's other two queries instead, which the plan does not mention. The first search was empty in 4 of them. In D05 and D23 it returned 2 and 4 repositories, but no topic the script accepted | -1 | The 4 empty tasks find nothing either way. If D05 and D23 had both counted: +1, still fails. Topics skipped in other tasks (below) cannot be bounded |
 
-- **Stands:** no arm met the rule, and the default protocol stays unchanged. A against R uses none of the
+- **Stands:** no arm met the rule as run, and the default protocol stays unchanged. A against R uses none of the
   affected searches.
-- **Needs a new experiment on fresh tasks:** how well B, M or C work when they follow the plan exactly. On the 41
+- **Needs a new experiment on fresh tasks:** how well B, M, C or P work when they follow the plan exactly. On the 41
   dev tasks where B did follow it, B found 2 and A found 7 (2 wins, 7 losses, p = 0.180). That subset was chosen
   afterwards and settles nothing.
 - **Cannot be generalised:** the rates, to all questions on the site. See the sampling limit below.
@@ -110,9 +110,10 @@ to the dev rule (net at least +4) if every affected task had counted as found fo
 - Arm B's length limit was broken as shown above. `plan.mjs` now rejects such queries.
 - Arm C tried up to five README file names, so a list could cost more than one request. Checked again after the
   run, 3 of the 33 lists needed five attempts and 1 needed two. The extra attempts could only help C, which found
-  nothing. `run.mjs` now makes one request per README.
+  nothing. `run.mjs` now makes one request per README and accepts any file name.
 - Arm P skipped very common topics such as `python` or `library` (the `GENERIC` list in `run.mjs`). The plan
-  mentions only topics already in the query.
+  mentions only topics already in the query. This could have changed the chosen topics in any task. The
+  published results omit topics, so the effect cannot be checked from them.
 - Sampling read only the first 100 questions of each date window. 3 of the 40 windows had more, so 226 of their
   1,887 questions were never considered, all from 2014. `sample.mjs` now reads every page.
 - Failed or partial searches were retried up to three times. How many retries happened was not recorded, so the
@@ -156,6 +157,9 @@ Search again from the same folder, about 6 seconds per search on the anonymous l
 ```bash
 node run.mjs data/holdout-queries.json new-results.json A,R
 ```
+
+Arm C also reads up to two READMEs per task, at most 60 an hour without a token. If GitHub refuses one, the script
+stops and says when to run it again.
 
 Both sets here are used up, so a new strategy needs new tasks, from another seed and more date windows:
 

@@ -80,10 +80,25 @@ describe('unknown-unknowns tools', () => {
     const plan = join(tmp, 'c-plan.json'), results = join(tmp, 'c-results.json');
     writeFileSync(plan, JSON.stringify([{task: 'T1', arms: {B: ['thing']}}]));
     const items = ['x/missing', 'x/broken'].map(full_name => ({full_name}));
-    const r = run('run.mjs', [plan, results, 'C'], `async u => { console.log('FETCH ' + u); return String(u).includes('api.github.com')
+    const r = run('run.mjs', [plan, results, 'C'], `async u => { console.log('FETCH ' + u); return String(u).includes('/search/')
       ? Response.json(${JSON.stringify({items})}) : new Response('', {status: String(u).includes('missing') ? 404 : 500}); }`);
     expect(r.stdout.match(/FETCH/g)).toHaveLength(3);
+    expect(r.stdout).toContain('FETCH https://api.github.com/repos/x/missing/readme');
     expect(read(results).readmes).toMatchObject({'x/missing': {status: 'unavailable'}, 'x/broken': {status: 'failed_500'}});
+  });
+
+  it('stops when README requests are rate limited, records nothing for that README, and continues later', () => {
+    const plan = join(tmp, 'limit-plan.json'), results = join(tmp, 'limit-results.json');
+    writeFileSync(plan, JSON.stringify([{task: 'T1', arms: {B: ['thing']}}]));
+    const fetchWith = (readme: string) => `async u => String(u).includes('/search/')
+      ? Response.json({items: [{full_name: 'x/list'}]}) : ${readme}`;
+    const limited = run('run.mjs', [plan, results, 'C'], fetchWith(`new Response('', {status: 403, headers: {'x-ratelimit-reset': '1798200000'}})`));
+    expect(limited.status).toBe(1);
+    expect(limited.stderr).toContain('after 2026-12-25T');
+    expect(read(results).readmes).toEqual({});
+    const resumed = run('run.mjs', [plan, results, 'C'], fetchWith(`new Response('see github.com/a/b')`));
+    expect(resumed.status, resumed.stderr).toBe(0);
+    expect(read(results).readmes['x/list']).toEqual({status: 'ok', links: ['a/b']});
   });
 
   it('rejects solution-class queries longer than three words', () => {
