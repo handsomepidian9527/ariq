@@ -83,6 +83,7 @@ jobs:
           test/infrastructure/github-rest-source.test.ts
           test/infrastructure/public-repositories-only.test.ts
           test/infrastructure/mcp-stdio.e2e.test.ts
+          test/regressions/cli-format-drift.test.ts
           test/regressions/toml-parse.test.ts
           test/regressions/v0.1.4-mcp-contract.test.ts
           test/regressions/v0.1.1-regressions.test.ts
