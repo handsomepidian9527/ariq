@@ -196,7 +196,7 @@ async function runInspectRepo(
     if (refForRead && readmeMode !== 'none') {
       if (!budget.canMakeRequest(1, scope) || !budget.canReadFile(scope)) {
         readmeStatus = 'budget_capped';
-        scope.addGap(`README skipped for ${repo} because session request, file, or byte budget was reached.`);
+        scope.addGap(`README skipped for ${repo} because session request, duration, file, or byte budget was reached.`);
       } else {
         const targetBytes = readmeMode === 'full' ? README_FULL_BYTES : README_EXCERPT_BYTES;
         const maxBytes = Math.min(targetBytes, budget.remainingBytes(), budget.limits.maxFileBytes || targetBytes);
@@ -231,10 +231,10 @@ async function runInspectRepo(
               })
               .catch((err) => {
                 readmeStatus =
-                  err instanceof RequestBudgetError || controller.signal.aborted
-                    ? 'budget_capped'
-                    : err instanceof SourceRateLimitedError
-                      ? 'rate_limited'
+                  err instanceof SourceRateLimitedError
+                    ? 'rate_limited'
+                    : err instanceof RequestBudgetError || controller.signal.aborted
+                      ? 'budget_capped'
                       : 'failed';
                 scope.addGap(`README unavailable for ${repo}: ${safeMsg(err)}`);
               }),
@@ -319,7 +319,7 @@ async function runInspectRepo(
       included: 'README included per readmeMode. Next: use ariq_read_file with pinnedCommitSha and targeted line ranges.',
       omitted: `README omitted for progressive disclosure (readmeMode="none"). Use ariq_read_file on "${readmePath ?? 'README.md'}" (or specific source files) with ref="${refForRead}" only if needed.`,
       missing: 'No readable public text README was returned at this commit (missing, non-text, or unavailable). Check topLevelTree or use ariq_list_tree to locate documentation.',
-      budget_capped: 'README was not fetched because the session request, file, or byte budget was reached; see gaps.',
+      budget_capped: 'README was not fetched because the session request, duration, file, or byte budget was reached; see gaps.',
       rate_limited: 'README could not be fetched because GitHub rate limits were reached; see gaps.',
       failed: 'README could not be fetched; see gaps for details.',
     };
