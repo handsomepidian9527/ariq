@@ -5,6 +5,14 @@
 
 import { MAX_DEMOTED_LISTED, mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
+import {
+  classifyRateLimitReason,
+  createContinuationCheckpoint,
+  mergeRateLimitInterruptions,
+  type ContinuationCheckpoint,
+  type PendingRelaxedRetry,
+  type RateLimitEvent,
+} from '../domain/continuation.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
@@ -122,19 +130,20 @@ export interface SearchReposResult {
   gaps: string[];
   hostSearchSuggestions?: string[];
   githubQuota?: GitHubQuotaSnapshot;
+  continuation?: ContinuationCheckpoint;
   budget: CallBudgetSnapshot;
 }
 
 export async function searchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean },
+  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean; sessionId?: string },
 ): Promise<SearchReposResult> {
   return deps.budget.withActiveSpan(() => runSearchRepos(deps, input));
 }
 
 async function runSearchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean },
+  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean; sessionId?: string },
 ): Promise<SearchReposResult> {
   const { source, budget } = deps;
   const scope = budget.beginCall();
@@ -192,6 +201,7 @@ async function runSearchRepos(
   }
 
   const batches: Array<{ index: number; query: string; candidates: Awaited<ReturnType<RepositorySource['search']>> }> = [];
+  const primaryRateLimits: RateLimitEvent[] = [];
 
   await Promise.all(
     dispatchable.map(async ({ index, query }) => {
@@ -229,6 +239,10 @@ async function runSearchRepos(
           queryOutcomes[index] = {query, status: 'budget_capped', resultCount: 0, message: error.message};
         } else if (error instanceof SourceRateLimitedError) {
           const resetAtIso = error.resetAt?.toISOString();
+          primaryRateLimits.push({
+            reason: classifyRateLimitReason(error.message, error.kind),
+            ...(resetAtIso ? { resetAt: resetAtIso } : {}),
+          });
           queryOutcomes[index] = {
             query,
             status: 'rate_limited',
@@ -262,6 +276,8 @@ async function runSearchRepos(
   );
 
   let hasSkippedRelaxedLimit = false;
+  const skippedBudgetRelaxedRetries: PendingRelaxedRetry[] = [];
+  const relaxedRateLimits: RateLimitEvent[] = [];
   if (input.relaxEmpty) {
     const tried = new Set(pending.map((p) => p.query.toLowerCase()));
     const retries: Array<{ index: number; query: string; droppedTerms: string[] }> = [];
@@ -274,6 +290,11 @@ async function runSearchRepos(
       if (!shorter || !validateSearchQuery(shorter).allowed || tried.has(shorter.toLowerCase())) continue;
       if (budget.isTimeExceeded(scope)) {
         skippedByTime += 1;
+        skippedBudgetRelaxedRetries.push({
+          originalQuery: query,
+          query: shorter,
+          droppedTerms: extractDroppedTerms(query),
+        });
         tried.add(shorter.toLowerCase());
         continue;
       }
@@ -282,6 +303,11 @@ async function runSearchRepos(
           skippedByCap += 1;
         } else {
           skippedByBudget += 1;
+          skippedBudgetRelaxedRetries.push({
+            originalQuery: query,
+            query: shorter,
+            droppedTerms: extractDroppedTerms(query),
+          });
           budget.canMakeRequest(retries.length + 1, scope);
         }
         tried.add(shorter.toLowerCase());
@@ -323,7 +349,14 @@ async function runSearchRepos(
           status = partial ? 'partial' : found.length ? 'ok' : 'empty';
         } catch (error) {
           if (error instanceof RequestBudgetError) status = 'budget_capped';
-          else if (error instanceof SourceRateLimitedError) status = 'rate_limited';
+          else if (error instanceof SourceRateLimitedError) {
+            status = 'rate_limited';
+            const resetAtIso = error.resetAt?.toISOString();
+            relaxedRateLimits.push({
+              reason: classifyRateLimitReason(error.message, error.kind),
+              ...(resetAtIso ? { resetAt: resetAtIso } : {}),
+            });
+          }
         } finally {
           clearTimeout(timer);
         }
@@ -395,9 +428,59 @@ async function runSearchRepos(
   const hasFailureOrCap =
     hasSkippedRelaxedLimit ||
     completedOutcomes.some((q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status));
-
-  const hasRateLimit = completedOutcomes.some((q) => q.status === 'rate_limited' || q.relaxed?.status === 'rate_limited');
-  const quotaSnapshot = preflight.warned || hasRateLimit ? source.getQuotaSnapshot?.() : undefined;
+  const pendingOriginalQueries = dedupeTerms(
+    completedOutcomes
+      .filter((q) => q.status === 'rate_limited' || q.status === 'budget_capped')
+      .map((q) => q.query),
+  );
+  const pendingOriginalKeys = new Set(pendingOriginalQueries.map((q) => q.toLowerCase()));
+  const interruptedAttemptedRelaxedRetries: PendingRelaxedRetry[] = completedOutcomes.flatMap((q) =>
+    q.relaxed?.status === 'rate_limited' || q.relaxed?.status === 'budget_capped'
+      ? [{ originalQuery: q.query, query: q.relaxed.query, droppedTerms: q.relaxed.droppedTerms }]
+      : [],
+  );
+  const seenRelaxedKeys = new Set<string>();
+  const pendingRelaxedRetries: PendingRelaxedRetry[] = [];
+  for (const r of [...interruptedAttemptedRelaxedRetries, ...skippedBudgetRelaxedRetries]) {
+    const key = r.query.toLowerCase();
+    if (pendingOriginalKeys.has(key) || seenRelaxedKeys.has(key)) continue;
+    seenRelaxedKeys.add(key);
+    pendingRelaxedRetries.push(r);
+  }
+  const remainingQueries = dedupeTerms([
+    ...pendingOriginalQueries,
+    ...pendingRelaxedRetries.map((r) => r.query),
+  ]);
+  const completedQueries = completedOutcomes
+    .filter((q) => q.status === 'ok' || q.status === 'empty' || q.status === 'partial')
+    .map((q) => q.query);
+  const allRateLimits = [...primaryRateLimits, ...relaxedRateLimits];
+  const anyRateLimited = allRateLimits.length > 0;
+  const mergedRateLimit = anyRateLimited ? mergeRateLimitInterruptions(allRateLimits) : null;
+  const effectiveRelaxEmpty =
+    pendingOriginalQueries.length > 0
+      ? input.relaxEmpty
+      : pendingRelaxedRetries.length > 0
+        ? false
+        : input.relaxEmpty;
+  const quotaSnapshot = preflight.warned || anyRateLimited ? source.getQuotaSnapshot?.() : undefined;
+  const continuation = remainingQueries.length > 0
+    ? createContinuationCheckpoint({
+        reason: mergedRateLimit ? mergedRateLimit.reason : 'ariq_session_budget',
+        ...(mergedRateLimit?.retryAfter ? { retryAfter: mergedRateLimit.retryAfter } : {}),
+        sessionId: input.sessionId,
+        depth: budget.depth,
+        ...(completedQueries.length > 0 ? { completed: { queries: completedQueries } } : {}),
+        remaining: {
+          tool: 'ariq_search_repos',
+          queries: remainingQueries,
+          ...(pendingOriginalQueries.length > 0 ? { pendingOriginalQueries } : {}),
+          ...(pendingRelaxedRetries.length > 0 ? { pendingRelaxedRetries } : {}),
+          ...(effectiveRelaxEmpty !== undefined ? { relaxEmpty: effectiveRelaxEmpty } : {}),
+          ...(input.perQuery !== undefined ? { perQuery } : {}),
+        },
+      })
+    : undefined;
 
   return {
     depth: budget.depth,
@@ -409,6 +492,7 @@ async function runSearchRepos(
     queryOutcomes: completedOutcomes,
     gaps: scope.gaps,
     ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
+    ...(continuation ? { continuation } : {}),
     ...(emitHostSuggestions
       ? {
           hostSearchSuggestions: [
