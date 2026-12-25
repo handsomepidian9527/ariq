@@ -45,6 +45,7 @@ export interface CodeSearchMatch {
 
 export interface CodeSearchResponse {
   incomplete?: boolean;
+  repoMismatchCount?: number;
   mode: 'github_code_search' | 'tree_path_fallback';
   matches: CodeSearchMatch[];
   totalCount: number;

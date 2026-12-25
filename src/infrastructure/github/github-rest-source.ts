@@ -260,8 +260,26 @@ export class GitHubRestSource implements RepositorySource {
     if (!open) return this.releaseIfPublic(name, opts, () => this.request(path, opts));
     if (open.ok && opts.signal) this.confirmedInCall.set(opts.signal, name);
     // Without a token, a missing path and a repository that is missing or not public look the same.
+    // Confirm the repository is public first; if it became public during the call, retry the read once.
     if (open.status === 404 && opts.confirmMissing) {
+      await open.body?.cancel().catch(() => {});
       await this.fetchPublicRepository(name, { signal: opts.signal, onHttpRequest: opts.onHttpRequest });
+      const retry = this.isAuthenticated
+        ? await this.requestWithoutToken(path, { ...opts, confirmMissing: false })
+        : await this.request(path, { ...opts, confirmMissing: false });
+      if (!retry) return this.releaseIfPublic(name, opts, () => this.request(path, opts));
+      if (retry.ok && opts.signal) this.confirmedInCall.set(opts.signal, name);
+      // Confirm visibility AFTER a still-anonymous 404 so private -> public -> private
+      // never misclassifies an unavailable repository as "File not found at this commit."
+      if (retry.status === 404) {
+        try {
+          await this.fetchPublicRepository(name, { signal: opts.signal, onHttpRequest: opts.onHttpRequest });
+        } catch (error) {
+          await retry.body?.cancel().catch(() => {});
+          throw error;
+        }
+      }
+      return retry;
     }
     return open;
   }
@@ -271,7 +289,12 @@ export class GitHubRestSource implements RepositorySource {
    * the check after is the one that counts, because the repository may have changed since the first.
    * It also runs when the read failed, so a failure says nothing about a non-public repository.
    */
-  private async releaseIfPublic(name: RepoName, opts: RequestOptions, read: () => Promise<Response>): Promise<Response> {
+  private async releaseIfPublic(
+    name: RepoName,
+    opts: RequestOptions,
+    read: () => Promise<Response>,
+    onConfirmed?: (confirmed: RepoJson) => void,
+  ): Promise<Response> {
     const lookup: RequestOptions = { signal: opts.signal, onHttpRequest: opts.onHttpRequest };
     if (!opts.signal || this.confirmedInCall.get(opts.signal) !== name) await this.fetchPublicRepository(name, lookup);
     let response: Response | null = null;
@@ -283,12 +306,14 @@ export class GitHubRestSource implements RepositorySource {
       if (!(error instanceof SourceError) || error.statusCode === null || error instanceof SourceRateLimitedError) throw error;
       failure = error;
     }
+    let confirmed: RepoJson;
     try {
-      await this.fetchPublicRepository(name, lookup);
+      confirmed = await this.fetchPublicRepository(name, lookup);
     } catch (error) {
       await response?.body?.cancel().catch(() => {});
       throw error;
     }
+    onConfirmed?.(confirmed);
     if (failure) throw failure;
     return response!;
   }
@@ -552,11 +577,21 @@ export class GitHubRestSource implements RepositorySource {
     // `is:public` is not an option here: GitHub code search does not support it and returns nothing.
     const q = `${query} repo:${name}`;
     const params = new URLSearchParams({ q, per_page: '15' });
-    const res = await this.releaseIfPublic(name, opts ?? {}, () => this.request(`/search/code?${params.toString()}`, {
-      ...opts,
-      textMatch: true,
-      allow: [401, 403],
-    }));
+    let canonicalFullName: string | null = null;
+    const res = await this.releaseIfPublic(
+      name,
+      opts ?? {},
+      () => this.request(`/search/code?${params.toString()}`, {
+        ...opts,
+        textMatch: true,
+        allow: [401, 403],
+      }),
+      (confirmed) => {
+        if (typeof confirmed.full_name === 'string' && confirmed.full_name.trim()) {
+          canonicalFullName = confirmed.full_name.trim();
+        }
+      },
+    );
 
     // A rate limit was already reported by request(), so this is GitHub declining the search itself.
     if (res.status === 401 || res.status === 403) {
@@ -570,17 +605,33 @@ export class GitHubRestSource implements RepositorySource {
     if (data.items.some((item) => classifyVisibility(item.repository) !== 'public')) {
       throw new SourceNotPublicError();
     }
-    const matches = data.items.map((item) => ({
+    const allowedName = canonicalFullName ? (canonicalFullName as string).toLowerCase() : name.toLowerCase();
+    let repoMismatchCount = 0;
+    const verifiedItems = data.items.filter((item) => {
+      const rawFullName = (item.repository as { full_name?: unknown })?.full_name;
+      if (typeof rawFullName !== 'string' || !rawFullName.trim() || rawFullName.trim().toLowerCase() !== allowedName) {
+        repoMismatchCount += 1;
+        return false;
+      }
+      return true;
+    });
+    const matches = verifiedItems.map((item) => ({
       path: item.path ?? '',
       url: item.html_url ?? '',
       ...(item.text_matches?.[0]?.fragment ? { fragment: item.text_matches[0].fragment.slice(0, 240) } : {}),
     }));
+    const incomplete = data.incomplete_results === true;
 
     return {
       mode: 'github_code_search',
-      ...(data.incomplete_results === true ? {incomplete:true} : {}),
+      ...(incomplete ? { incomplete: true } : {}),
+      ...(repoMismatchCount > 0 ? { repoMismatchCount } : {}),
       matches,
-      totalCount: typeof data.total_count === 'number' ? data.total_count : matches.length,
+      totalCount: repoMismatchCount > 0
+        ? matches.length
+        : typeof data.total_count === 'number'
+          ? data.total_count
+          : matches.length,
     };
   }
 

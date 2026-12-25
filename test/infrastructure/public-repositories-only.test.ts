@@ -336,7 +336,7 @@ describe('token use and request budget', () => {
   it.each<[string, number, number]>([
     ['ariq_inspect_repo', 6, 11], ['ariq_list_tree', 2, 5], ['ariq_read_file', 2, 5], ['ariq_search_code', 3, 5],
     ['ariq_inspect_repo@sha', 5, 9], ['ariq_list_tree@sha', 1, 3], ['ariq_read_file@sha', 1, 3], ['ariq_search_code@sha', 3, 3],
-    ['ariq_inspect_repo@sha@readme', 6, 11], ['ariq_read_file@sha@big.ts', 2, 5], ['ariq_read_file@sha@absent.ts', 2, 3],
+    ['ariq_inspect_repo@sha@readme', 6, 11], ['ariq_read_file@sha@big.ts', 2, 5], ['ariq_read_file@sha@absent.ts', 4, 3],
   ])('%s costs what SECURITY.md says: %i, or %i with the quota used up', async (label, left, usedUp) => {
     const [name, atSha, extra] = label.split('@') as [string, string?, string?];
     const call: [string, Record<string, unknown>] = [name, {

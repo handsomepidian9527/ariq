@@ -77,7 +77,14 @@ describe('doctor GitHub auth inspection (zero secret leakage)', () => {
     fs.writeFileSync(secretFile, CANARY_B);
     const tokenDir = path.join(homeDir, '.config', 'ariq');
     fs.mkdirSync(tokenDir, { recursive: true });
-    fs.symlinkSync(secretFile, path.join(tokenDir, 'token'));
+    try {
+      fs.symlinkSync(secretFile, path.join(tokenDir, 'token'));
+    } catch (err) {
+      if (process.platform === 'win32' && (err as NodeJS.ErrnoException).code === 'EPERM') {
+        return;
+      }
+      throw err;
+    }
 
     const info = inspectDoctorGithubAuth({ processEnv: {}, homeDir });
     expect(info.mode).toBe('unverified');

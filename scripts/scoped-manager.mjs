@@ -112,16 +112,83 @@ function layout(host, root) {
   };
 }
 
+function stripAnsi(s) {
+  return String(s).replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+function unquoteCliToken(raw) {
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+    return raw.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  }
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+    return raw.slice(1, -1);
+  }
+  return raw;
+}
+
+function splitCliTokens(text) {
+  const tokens = [];
+  let i = 0;
+  while (i < text.length) {
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+    if (i >= text.length) break;
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      let end = i + 1;
+      let closed = false;
+      while (end < text.length) {
+        if (ch === '"' && text[end] === '\\' && end + 1 < text.length) {
+          end += 2;
+          continue;
+        }
+        if (text[end] === ch) {
+          closed = true;
+          break;
+        }
+        end += 1;
+      }
+      if (!closed) return null;
+      if (end + 1 < text.length && !/\s/.test(text[end + 1])) return null;
+      tokens.push(unquoteCliToken(text.slice(i, end + 1)));
+      i = end + 1;
+    } else {
+      let end = i;
+      while (end < text.length && !/\s/.test(text[end])) {
+        if (text[end] === '"' || text[end] === "'") return null;
+        end += 1;
+      }
+      tokens.push(text.slice(i, end));
+      i = end;
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Matches CLI argument display strictly: accepts exact unquoted join (preserving
+ * existing behavior) or properly tokenized quoted form (for paths with spaces).
+ */
+function matchesCliArgString(observed, expectedArgs) {
+  const clean = stripAnsi(observed).trim();
+  const expected = expectedArgs.join(' ');
+  if (clean === expected) return true;
+  if (!clean.includes('"') && !clean.includes("'")) return false;
+  const tokens = splitCliTokens(clean);
+  if (!tokens || tokens.length !== expectedArgs.length) return false;
+  return tokens.every((tok, idx) => tok === expectedArgs[idx]);
+}
+
 /**
  * Parses `agy mcp list` tabular output strictly: succeeds ONLY when there is
  * exactly one `ariq` row and it matches `stdio`, `enabled`, and the exact
- * expected command string. Duplicate or contradictory rows fail closed.
+ * expected command string (or quoted form when paths contain spaces).
+ * Duplicate, contradictory, ANSI-corrupted, or JSON/reformatted rows fail closed.
  */
 export function parseAgyMcpListMatch(stdout, entry) {
-  const expectedCmd = `${entry.command} ${entry.args[0]}`;
+  const expectedParts = [entry.command, ...entry.args];
   const ariqRows = [];
-  for (const rawLine of stdout.split(/\r?\n/)) {
-    const line = rawLine.trim();
+  for (const rawLine of String(stdout).split(/\r?\n/)) {
+    const line = stripAnsi(rawLine).trim();
     if (!line || /^NAME\s+TYPE\s+STATUS\s+/i.test(line) || /^No MCP servers/i.test(line)) continue;
     const firstToken = line.split(/\s+/, 1)[0];
     if (firstToken !== 'ariq') continue;
@@ -131,7 +198,7 @@ export function parseAgyMcpListMatch(stdout, entry) {
   }
   if (ariqRows.length !== 1) return false;
   const row = ariqRows[0];
-  return row.type === 'stdio' && row.status === 'enabled' && row.command === expectedCmd;
+  return row.type === 'stdio' && row.status === 'enabled' && matchesCliArgString(row.command, expectedParts);
 }
 
 /**
@@ -140,15 +207,28 @@ export function parseAgyMcpListMatch(stdout, entry) {
  * explicit Connected status is reported as a non-verified state.
  */
 export function parseClaudeMcpGet(stdout, entry) {
+  const cleanStdout = stripAnsi(stdout);
   const fields = {};
-  for (const rawLine of stdout.split(/\r?\n/)) {
+  for (const rawLine of cleanStdout.split(/\r?\n/)) {
     const m = rawLine.match(/^ {2}(Scope|Status|Type|Command|Args): ?(.*)$/);
     if (!m) continue;
     if (m[1] in fields) return 'not_verified';
     fields[m[1]] = m[2].trim();
   }
+  if (Object.keys(fields).length === 0) {
+    const trimmed = cleanStdout.trim();
+    if (!trimmed || /\bno mcp server\b|\bnot found\b|\bunknown server\b/i.test(trimmed)) {
+      return 'other_scope_or_missing';
+    }
+    return 'not_verified';
+  }
   if (!/^Project config\b/.test(fields.Scope || '')) return 'other_scope_or_missing';
-  if (fields.Type !== 'stdio' || fields.Command !== entry.command || fields.Args !== entry.args.join(' ')) {
+  const expectedArgs = Array.isArray(entry.args) ? entry.args : [];
+  if (
+    fields.Type !== 'stdio' ||
+    !matchesCliArgString(fields.Command || '', [entry.command]) ||
+    !matchesCliArgString(fields.Args || '', expectedArgs)
+  ) {
     return 'different_entry';
   }
   const label = (fields.Status || '').replace(/^[^A-Za-z]+/, '');
@@ -156,6 +236,33 @@ export function parseClaudeMcpGet(stdout, entry) {
   if (/^Pending approval\b/.test(label)) return 'pending_approval';
   if (/^Rejected\b/.test(label)) return 'rejected_by_user';
   if (/^Failed\b/.test(label)) return 'failed_to_connect';
+  return 'not_verified';
+}
+
+/**
+ * Parses `codex mcp get ariq --json` strictly and fail-closed.
+ * Returns 'verified' only when the JSON shape matches the expected enabled stdio entry
+ * with no extra env_vars, cwd, or unexpected env keys.
+ */
+export function parseCodexMcpGetJson(stdout, entry) {
+  let v;
+  try {
+    v = JSON.parse(String(stdout));
+  } catch {
+    return 'not_verified';
+  }
+  if (!isPlainObject(v) || v.enabled !== true || !isPlainObject(v.transport)) {
+    return 'not_verified';
+  }
+  const t = v.transport;
+  if (
+    t.type === 'stdio' &&
+    sameEntry({ command: t.command, args: t.args, env: t.env }, entry) &&
+    (t.env_vars === undefined || t.env_vars === null || (Array.isArray(t.env_vars) && t.env_vars.length === 0)) &&
+    !t.cwd
+  ) {
+    return 'verified';
+  }
   return 'not_verified';
 }
 
@@ -168,9 +275,10 @@ function classifyRegisteredCommand(command) {
   try {
     if (!fs.statSync(command).isFile()) return 'missing';
     fs.accessSync(command, fs.constants.X_OK);
-    return fs.realpathSync(command) === fs.realpathSync(process.execPath)
-      ? 'same_node_as_doctor'
-      : 'present_not_executed';
+    const left = fs.realpathSync(command);
+    const right = fs.realpathSync(process.execPath);
+    const same = process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+    return same ? 'same_node_as_doctor' : 'present_not_executed';
   } catch {
     return 'missing';
   }
@@ -430,6 +538,17 @@ export function parseManage(args) {
   };
 }
 
+function normalizeReceiptFiles(files) {
+  if (!isPlainObject(files)) return null;
+  const out = Object.create(null);
+  for (const [k, v] of Object.entries(files)) {
+    const norm = k.replace(/\\/g, '/');
+    if (norm in out) return null;
+    out[norm] = v;
+  }
+  return out;
+}
+
 function classifyRuntime(stamp, rt, shippedBytes) {
   if (!rt) return 'missing';
   if (!stamp || !stamp.runtimeHash) return 'unverified';
@@ -448,7 +567,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   ) {
     bad(help);
   }
-  const { parseTomlConfig, inspectJsonConfig, editAntigravityJsonConfig } = await loadParsers();
+  const { parseTomlConfig, inspectJsonConfig, editMcpJsonConfig } = await loadParsers();
 
   const { dir, skill, config } = layout(host, root);
   const runtime = path.join(dir, 'server.mjs');
@@ -552,11 +671,12 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   }
 
   const presentHashes = Object.fromEntries([...installed].map(([rel, p]) => [rel, hash(snapshot(root, p).bytes)]));
+  const normalizedReceiptFiles = stamp ? normalizeReceiptFiles(stamp.files) : null;
   const skillOk =
-    !!stamp &&
+    !!normalizedReceiptFiles &&
     !!presentHashes['SKILL.md'] &&
-    Object.keys(presentHashes).length === Object.keys(stamp.files).length &&
-    Object.entries(stamp.files).every(([k, v]) => presentHashes[k] === v);
+    Object.keys(presentHashes).length === Object.keys(normalizedReceiptFiles).length &&
+    Object.entries(normalizedReceiptFiles).every(([k, v]) => presentHashes[k] === v);
 
   const shippedExists = fs.existsSync(shipped);
   const shippedBytes = shippedExists ? fs.readFileSync(shipped) : null;
@@ -614,26 +734,11 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
           timeout: 8000,
           maxBuffer: 128 * 1024,
         });
-        status.effectiveHostView = 'not_verified';
-        if (r.status === 0) {
-          let v;
-          try {
-            v = JSON.parse(r.stdout);
-          } catch {
-            // Do not leak raw host stdout in diagnostics.
-          }
-          const t = v?.transport;
-          if (
-            v?.enabled === true &&
-            t?.type === 'stdio' &&
-            sameEntry({ command: t.command, args: t.args, env: t.env }, entry) &&
-            !(t.env_vars?.length) &&
-            !t.cwd
-          ) {
-            status.effectiveHostView = 'verified';
-            status.mcpRegistered = 'verified_effective_host_view';
-          }
-        }
+        status.effectiveHostView =
+          r.status === 0 && configState === 'configured_matching_scope'
+            ? parseCodexMcpGetJson(r.stdout || '', oldEntry)
+            : 'not_verified';
+        if (status.effectiveHostView === 'verified') status.mcpRegistered = 'verified_effective_host_view';
       } else if (host === 'claude') {
         // Approval state lives in the user's own Claude config, so the CLI needs the normal environment.
         const r = spawnSync(hostCli, ['mcp', 'get', 'ariq'], {
@@ -661,6 +766,10 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
           status.effectiveHostView = 'verified';
           status.mcpRegistered = 'verified_effective_host_view';
         }
+      }
+      if (status.effectiveHostView === 'not_verified' && !status.nextStep) {
+        status.nextStep =
+          'Host CLI check could not verify the "ariq" entry (CLI exited non-zero, timed out, or returned an unrecognized output format). Inspect the registration directly with your host CLI.';
       }
     }
     const commandOK = ['same_node_as_doctor', 'present_not_executed'].includes(status.registeredCommand);
@@ -721,7 +830,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   for (const [rel, p] of desired) {
     const bytes = fs.readFileSync(p);
     newFiles[rel] = hash(bytes);
-    if (!remove) txn.plan(path.join(skill, rel), body(bytes));
+    if (!remove) txn.plan(path.join(skill, ...rel.split('/')), body(bytes));
   }
   for (const [rel, p] of installed) {
     if (remove || !desired.has(rel)) txn.plan(p, null);
@@ -748,7 +857,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   } else {
     // Claude .mcp.json and Antigravity mcp_config.json: lossless surgical edit via jsonc-parser,
     // preserving raw slices of all unrelated fields (including integers beyond MAX_SAFE_INTEGER).
-    const editResult = editAntigravityJsonConfig(
+    const editResult = editMcpJsonConfig(
       cs ? text : null,
       remove ? undefined : entry,
       { configCreated, mcpServersCreated },
