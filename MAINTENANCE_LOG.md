@@ -4,6 +4,38 @@
 
 ---
 
+## [2026-12-26] 外部貢獻 PR #16 與 #20 審核修正、致謝回覆與合併至 main（已完成且驗證；維持 0.2.0-alpha.5，不發布）
+
+### 摘要
+依 Jarvis 最終驗收授權，完成外部貢獻者 `rich7420` 兩項 PR（`#16`、`#20`）之致謝回覆、必要最小文件修正與 merge commit 合併，完整保留原作者署名與原始 commit。**未修改正式產品邏輯、版號維持 `0.2.0-alpha.5`、未建立新 Tag、未發布 npm，亦未觸及 Claude 的 `evals/` 或其他未授權 Issue。**
+
+### 新增與變更
+- **PR `#16`（`docs: record Claude Code live verification results`）：**
+  - 合併 commit：`72b89d0`（保留 `rich7420` 原始 commit `e08a8af`；衝突整合 commit `0242195`；版本與 `--resume` 限制修正 commit `bd39fc1`）。
+  - 致謝留言：<https://github.com/handsomepidian9527/ariq/pull/16#issuecomment-8090524851>
+  - 修改檔案（僅 3 個文件）：`README.md`、`README.zh-TW.md`、`docs/platform-compatibility.md`（標明 `claude -p` 結果來自 `4d5b42a` 且 `alpha.5` 未重測；補充獨立 `claude -p` 程序 `--resume` 未恢復記憶體 `ariq_explore` Session；維持 Multi-turn 為 `Partial` 且不將第二輪未呼叫工具歸因於 Session 消失）。
+- **PR `#20`（`fix(skill): explain how to ask a question from lead-only receipts`）：**
+  - 合併 commit：`bf12c77`（保留 `rich7420` 原始 commit `494283d`、`d4bb4fd`、`384cf81`）。
+  - 獨立核實 `src/application/exploration.ts:40-42` 確實在閒置達 30 分鐘後刪除 Session 並回傳 `unknown_or_expired_session`，採納 CodeRabbit Minor 意見與後續 Cubic P2／CodeRabbit Minor 精確度意見，補齊兩個最小文字修正 commit（僅改動 `skills/ariq/SKILL.md` 與同步的 `integrations/antigravity/ariq/skills/ariq/SKILL.md`）：
+    - `8c6ceb2`：新增 `unknown_or_expired_session` 處置指引（不假裝原 Session 有效、保留已知結果並標示 leads 未驗證、揭露無法取得完整 `ariq_explore` disclosures）。
+    - `ab93833`：區分 follow-up `observe` 與 `finish` 遭遇 `unknown_or_expired_session` 之狀態，於 `finish` 過期時依實回報後續搜尋為已記錄、已略過或未執行（Cubic 討論 `PRRT_kwDOWdoDzc7JFK7O`、`PRRT_kwDOWdoDzc7JFNP5` 均已 resolved）。
+  - 致謝留言：<https://github.com/handsomepidian9527/ariq/pull/20#issuecomment-8091130651>
+- **關聯 Issue：** `Issue #18` 已隨 PR `#20`（`Fixes #18`）於 `2026-12-26T10:47:51Z` 自動關閉（`CLOSED` / `COMPLETED`）；未手動關閉其他 Issue。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 與 GitHub Actions 實際執行）
+- **祖先檢查（`bf12c77`）：** `e08a8af`、`494283d`、`384cf81` 均確認為 `origin/main` 祖先。
+- **`npm ci && npm run check`（`bf12c77` 乾淨 worktree）：** `npm ci` exit 0（`147` 套件、`0 vulnerabilities`）；`tsc --noEmit` 0 錯誤；build 完成；**`40/40` 測試檔、`507/507` 測試通過**（`5.01s`）。
+- **技能／授權聲明一致性、離線腳本與打包：** `diff -ru skills integrations/antigravity/ariq/skills` 與 `RUNTIME_NOTICES.txt`（對比 `scripts/bundled-notices.mjs .` 及 Antigravity 副本）皆無差異；`node scripts/demo.mjs` 與 `node scripts/explore.mjs` exit 0；`npm pack --dry-run` 回報 `ariq-0.2.0-alpha.5.tgz`（`60` 檔，`666.5 kB` / `3.5 MB`）。
+- **遠端 GitHub Actions CI：**
+  - PR `#16`（`bd39fc1`，run `51923688462`）與 `main` push（`72b89d0`，run `51933115753`）：`verify (20/22/24)`、`verify-windows (22)` 全數 `completed / success`；PR `#16` `cubic` `success`、`CodeRabbit` 因每小時額度上限為 `neutral`。
+  - PR `#20`（`ab93833`，run `51936647382`）與 `main` push（`bf12c77`，run `51936816085`）：`verify (20/22/24)`、`verify-windows (22)` 全數 `completed / success`；PR `#20` `cubic` `success`、`CodeRabbit` 因每小時額度上限為 `neutral`（前次 `8c6ceb2` 審查意見已於 `ab93833` 修復）。
+
+### 已知限制與未驗證缺口
+- **未驗證：** 本輪未執行額外真實模型對話測試，故新增之 `unknown_or_expired_session` Skill 導引尚未經活體宿主實測；Claude Code 互動核准提示、互動式對話與 `alpha.5` 活體重測（原實測為 `4d5b42a`）、Codex CLI 活體對話與 Windows 權限／提權 symlink 分支仍待後續驗證。
+- **版本狀態：** `package.json` 維持 `0.2.0-alpha.5`，未建立新 Tag 或發布新版本。
+
+---
+
 ## [2026-12-25] Engineering & Reliability 依序合併 #28–#33、Jarvis 合併前兩項補強與最終 main 驗收（已完成且驗證；維持 0.2.0-alpha.5，不發布）
 
 ### 摘要
