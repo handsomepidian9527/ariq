@@ -23,18 +23,36 @@ Cells name the host version they were checked with, where it was recorded.
 | Check | Codex CLI 0.180.0-alpha.5.1 | Antigravity CLI 1.5.32 |
 |---|---|---|
 | Local discovery | Seven default tools including `ariq_explore`. Offline plan used zero requests. | Same local probe via `doctor`. |
-| Effective registry | `doctor --host-cli` exited 2 in an untrusted Git project. After the fixture granted trust only in its temporary home, project and user checks passed. | `doctor --host-cli` verified the isolated user entry via `agy mcp list`. |
+| Effective registry | `doctor --host-cli` exited 2 in an untrusted Git project. After the fixture granted trust only in its temporary home, project and user MCP registration checks passed. | `doctor --host-cli` verified the isolated user entry via `agy mcp list`. |
 | Update and uninstall | A broken project update rolled back byte-for-byte. A changed bundle and skill then passed verification. Uninstall left only `.git` in the project and preserved unrelated user TOML. | Same-build update succeeded. The disposable home was empty after uninstall. |
-| Host tool and skill discovery | Codex app-server returned seven tools for `ariq` without a tool error. Querying `skills/list` with the temporary home as `cwd` listed the enabled `ariq` skill with `scope: repo`; user-scope discovery (`scope: user`) from a separate project directory was **Not tested**. | **Not tested** |
+| Host tool and skill discovery | Codex app-server returned seven tools for `ariq` without a tool error. The temporary home exposed the skill with `scope: repo`. A [separate project check](#codex-skill-scope-on-windows) found no ARIQ skill under the same environment overrides. | **Not tested** |
 | Casual chat, explicit quick search and multi-turn follow-up | **Not tested** | **Not tested** |
 
 To reproduce, build with `npm ci` and `npm run build`. With the native Codex executable, Git and tar on PATH, run `node test/manual/scoped-host-smoke.mjs` (on Windows use Node's bundled npm). The smoke packs locally and uses a project path containing spaces and non-ASCII characters. Review and redact output before sharing.
 
-For the separate Codex host discovery check, use a new, empty temporary home as the working directory. Point `HOME` and `USERPROFILE` there, set `CODEX_HOME` to its `.codex` subdirectory and isolate `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP` there. Verify Node's home before installing in Codex user scope. Start `codex app-server --stdio` under the same environment. After the `initialize` / `initialized` handshake, request `mcpServerStatus/list` with `{"serverName":"ariq","detail":"full"}` and `skills/list` with the temporary home in `cwds` and `forceReload: true`. Note that passing the temporary home itself in `cwds` checks repo-relative discovery (`scope: repo`) rather than user-scope discovery (`scope: user`) from an unrelated project directory. Check the actual tool names and skill entry. Stop the server and uninstall. The ARIQ registration, managed runtime directory and skill were absent afterwards. This check used no account or model turn. The first run in a restricted sandbox reported access denied starting MCP. The result above was observed outside that sandbox.
+For the original Codex tool discovery check, use a new, empty temporary home as the working directory. Point `HOME` and `USERPROFILE` there, set `CODEX_HOME` to its `.codex` subdirectory and isolate `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP` there. Verify Node's home before installing in Codex user scope. Start `codex app-server --stdio` under the same environment. After the `initialize` / `initialized` handshake, request `mcpServerStatus/list` with `{"serverName":"ariq","detail":"full"}`. Check the actual tool names. Stop the server and uninstall. The ARIQ registration, managed runtime directory and skill were absent afterwards. This check used no account or model turn. The first run in a restricted sandbox reported access denied starting MCP. The result above was observed outside that sandbox.
 
 For Antigravity, run `agy plugin validate integrations/antigravity/ariq --strict --json` (one rule, skill and MCP server, no findings). In a separate process set `HOME` and `USERPROFILE` to the same new empty directory with a space and non-ASCII characters. Redirect `APPDATA` and `LOCALAPPDATA` inside it and confirm Node's `os.homedir()` points there. Run the [user-scope lifecycle](./scoped-installation.md) from the checkout, passing the absolute path to `agy.exe` only to `doctor --host-cli`. Check remaining files, including hidden entries, after uninstall.
 
 Claude Code, elevated file symlinks, custom ACLs and network drives were **Not tested** on Windows. The installer regression tests exercised directory junctions on this machine. Local registration does not establish approval, actual tool use or manual-only behavior in a model conversation.
+
+### Codex skill scope on Windows
+
+On 2026-12-26 we repeated skill discovery with a local pack of `1fe357f` and the same Windows, Node and Codex versions as above. The [scoped smoke](../test/manual/scoped-host-smoke.mjs) verified user MCP registration. We separately queried `skills/list` from a sibling Git project. Both the sandboxed and ordinary runs returned the following results with zero skill errors.
+
+| Directory in `cwds` | After user install | After uninstall |
+|---|---|---|
+| Empty Git project outside the temporary home | No ARIQ entry | No ARIQ entry |
+| Temporary home | One enabled `ariq` at the installed path, `scope: repo` | No ARIQ entry |
+
+To repeat this manual check independently of the smoke script, which cleans up its own directories, follow these steps.
+
+1. Create two sibling directories, a disposable home and an empty Git project. Use the Codex environment overrides above and verify Node's home. Install ARIQ in user scope only.
+2. Start `codex app-server --stdio` **in the Git project**. After initialization, send `skills/list` with `{"cwds":["<absolute-project>","<absolute-temporary-home>"],"forceReload":true}`.
+3. Match results by `cwd`. Require the project result to include an enabled `ariq` with `scope: user` at the installed `.agents/skills/ariq/SKILL.md` path before reporting user discovery.
+4. Stop the server, uninstall from the same disposable home and repeat the listing with a fresh server. Check that both entries are clear.
+
+Overriding `HOME` and `USERPROFILE` does not move the Windows profile known folder. [This Codex version](https://github.com/openai/codex/blob/60f833706f78dd3b923817d27484e6c6b1d79684/codex-rs/ext/skills/src/host_roots.rs#L60-L76) gets the user home from [`dirs::home_dir`](https://docs.rs/dirs/6.0.0/dirs/fn.home_dir.html), which uses that folder. We did not install into the actual profile. Discovery from that location remains **Not tested**.
 
 ## Notes
 

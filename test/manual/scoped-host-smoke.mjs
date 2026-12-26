@@ -67,7 +67,7 @@ try{
  fs.writeFileSync(dist,original);fs.writeFileSync(source,oldSkill);
  manage('uninstall','project');
  assert.deepEqual(fs.readdirSync(proj),['.git']);assert.equal(fs.readFileSync(global,'utf8'),trustedBytes);record('project uninstall zero added files/dirs, global unchanged');
- const us=parsed(manage('install','user'));assert.equal(us.ok,true);const userCheck=parsed(manage('doctor','user',['--host-cli',cli]));assert.equal(userCheck.mcpRegistered,'verified_effective_host_view');record('explicit user scope verified',userCheck);
+ const us=parsed(manage('install','user'));assert.equal(us.ok,true);const userCheck=parsed(manage('doctor','user',['--host-cli',cli]));assert.equal(userCheck.mcpRegistered,'verified_effective_host_view');record('user-scope MCP registration verified',userCheck);
  fs.appendFileSync(global,'\n[late.user]\nkeep = true\n');manage('uninstall','user');
  assert.equal(fs.readFileSync(global,'utf8'),trustedBytes+'\n[late.user]\nkeep = true\n');record('uninstall preserves unrelated earlier and later TOML bytes');
  console.log(JSON.stringify({result:'pass',node:process.version,codex:run(cli,['--version']).stdout.trim(),pack:info.filename,packFileCount:info.entryCount,events},null,2));
