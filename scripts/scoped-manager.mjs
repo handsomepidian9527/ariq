@@ -112,16 +112,83 @@ function layout(host, root) {
   };
 }
 
+function stripAnsi(s) {
+  return String(s).replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+function unquoteCliToken(raw) {
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+    return raw.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  }
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+    return raw.slice(1, -1);
+  }
+  return raw;
+}
+
+function splitCliTokens(text) {
+  const tokens = [];
+  let i = 0;
+  while (i < text.length) {
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+    if (i >= text.length) break;
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      let end = i + 1;
+      let closed = false;
+      while (end < text.length) {
+        if (ch === '"' && text[end] === '\\' && end + 1 < text.length) {
+          end += 2;
+          continue;
+        }
+        if (text[end] === ch) {
+          closed = true;
+          break;
+        }
+        end += 1;
+      }
+      if (!closed) return null;
+      if (end + 1 < text.length && !/\s/.test(text[end + 1])) return null;
+      tokens.push(unquoteCliToken(text.slice(i, end + 1)));
+      i = end + 1;
+    } else {
+      let end = i;
+      while (end < text.length && !/\s/.test(text[end])) {
+        if (text[end] === '"' || text[end] === "'") return null;
+        end += 1;
+      }
+      tokens.push(text.slice(i, end));
+      i = end;
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Matches CLI argument display strictly: accepts exact unquoted join (preserving
+ * existing behavior) or properly tokenized quoted form (for paths with spaces).
+ */
+function matchesCliArgString(observed, expectedArgs) {
+  const clean = stripAnsi(observed).trim();
+  const expected = expectedArgs.join(' ');
+  if (clean === expected) return true;
+  if (!clean.includes('"') && !clean.includes("'")) return false;
+  const tokens = splitCliTokens(clean);
+  if (!tokens || tokens.length !== expectedArgs.length) return false;
+  return tokens.every((tok, idx) => tok === expectedArgs[idx]);
+}
+
 /**
  * Parses `agy mcp list` tabular output strictly: succeeds ONLY when there is
  * exactly one `ariq` row and it matches `stdio`, `enabled`, and the exact
- * expected command string. Duplicate or contradictory rows fail closed.
+ * expected command string (or quoted form when paths contain spaces).
+ * Duplicate, contradictory, ANSI-corrupted, or JSON/reformatted rows fail closed.
  */
 export function parseAgyMcpListMatch(stdout, entry) {
-  const expectedCmd = `${entry.command} ${entry.args[0]}`;
+  const expectedParts = [entry.command, ...entry.args];
   const ariqRows = [];
-  for (const rawLine of stdout.split(/\r?\n/)) {
-    const line = rawLine.trim();
+  for (const rawLine of String(stdout).split(/\r?\n/)) {
+    const line = stripAnsi(rawLine).trim();
     if (!line || /^NAME\s+TYPE\s+STATUS\s+/i.test(line) || /^No MCP servers/i.test(line)) continue;
     const firstToken = line.split(/\s+/, 1)[0];
     if (firstToken !== 'ariq') continue;
@@ -131,7 +198,7 @@ export function parseAgyMcpListMatch(stdout, entry) {
   }
   if (ariqRows.length !== 1) return false;
   const row = ariqRows[0];
-  return row.type === 'stdio' && row.status === 'enabled' && row.command === expectedCmd;
+  return row.type === 'stdio' && row.status === 'enabled' && matchesCliArgString(row.command, expectedParts);
 }
 
 /**
@@ -140,15 +207,28 @@ export function parseAgyMcpListMatch(stdout, entry) {
  * explicit Connected status is reported as a non-verified state.
  */
 export function parseClaudeMcpGet(stdout, entry) {
+  const cleanStdout = stripAnsi(stdout);
   const fields = {};
-  for (const rawLine of stdout.split(/\r?\n/)) {
+  for (const rawLine of cleanStdout.split(/\r?\n/)) {
     const m = rawLine.match(/^ {2}(Scope|Status|Type|Command|Args): ?(.*)$/);
     if (!m) continue;
     if (m[1] in fields) return 'not_verified';
     fields[m[1]] = m[2].trim();
   }
+  if (Object.keys(fields).length === 0) {
+    const trimmed = cleanStdout.trim();
+    if (!trimmed || /\bno mcp server\b|\bnot found\b|\bunknown server\b/i.test(trimmed)) {
+      return 'other_scope_or_missing';
+    }
+    return 'not_verified';
+  }
   if (!/^Project config\b/.test(fields.Scope || '')) return 'other_scope_or_missing';
-  if (fields.Type !== 'stdio' || fields.Command !== entry.command || fields.Args !== entry.args.join(' ')) {
+  const expectedArgs = Array.isArray(entry.args) ? entry.args : [];
+  if (
+    fields.Type !== 'stdio' ||
+    !matchesCliArgString(fields.Command || '', [entry.command]) ||
+    !matchesCliArgString(fields.Args || '', expectedArgs)
+  ) {
     return 'different_entry';
   }
   const label = (fields.Status || '').replace(/^[^A-Za-z]+/, '');
@@ -156,6 +236,33 @@ export function parseClaudeMcpGet(stdout, entry) {
   if (/^Pending approval\b/.test(label)) return 'pending_approval';
   if (/^Rejected\b/.test(label)) return 'rejected_by_user';
   if (/^Failed\b/.test(label)) return 'failed_to_connect';
+  return 'not_verified';
+}
+
+/**
+ * Parses `codex mcp get ariq --json` strictly and fail-closed.
+ * Returns 'verified' only when the JSON shape matches the expected enabled stdio entry
+ * with no extra env_vars, cwd, or unexpected env keys.
+ */
+export function parseCodexMcpGetJson(stdout, entry) {
+  let v;
+  try {
+    v = JSON.parse(String(stdout));
+  } catch {
+    return 'not_verified';
+  }
+  if (!isPlainObject(v) || v.enabled !== true || !isPlainObject(v.transport)) {
+    return 'not_verified';
+  }
+  const t = v.transport;
+  if (
+    t.type === 'stdio' &&
+    sameEntry({ command: t.command, args: t.args, env: t.env }, entry) &&
+    (t.env_vars === undefined || t.env_vars === null || (Array.isArray(t.env_vars) && t.env_vars.length === 0)) &&
+    !t.cwd
+  ) {
+    return 'verified';
+  }
   return 'not_verified';
 }
 
@@ -168,9 +275,10 @@ function classifyRegisteredCommand(command) {
   try {
     if (!fs.statSync(command).isFile()) return 'missing';
     fs.accessSync(command, fs.constants.X_OK);
-    return fs.realpathSync(command) === fs.realpathSync(process.execPath)
-      ? 'same_node_as_doctor'
-      : 'present_not_executed';
+    const left = fs.realpathSync(command);
+    const right = fs.realpathSync(process.execPath);
+    const same = process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+    return same ? 'same_node_as_doctor' : 'present_not_executed';
   } catch {
     return 'missing';
   }
@@ -188,6 +296,168 @@ const HOST_VIEW_STAGES = {
   rejected_by_user: ['rejected', 'not_connected'],
   failed_to_connect: ['approved', 'not_connected'],
 };
+
+/**
+ * Read-only, zero-secret inspection of effective GitHub credential resolution
+ * matching `src/infrastructure/github/token.ts` precedence.
+ * Never returns token values, never follows symlinks, never exposes absolute home paths,
+ * and does not execute `gh auth token`.
+ */
+export function inspectDoctorGithubAuth({
+  configEnv = null,
+  processEnv = process.env,
+  homeDir = os.homedir(),
+} = {}) {
+  const VALID_TOKEN = /^[\x21-\x7e]+$/;
+  const cfg = isPlainObject(configEnv) ? configEnv : {};
+  const proc = processEnv && typeof processEnv === 'object' ? processEnv : {};
+  const readVal = (key) => {
+    const raw = Object.hasOwn(cfg, key) ? cfg[key] : proc[key];
+    return typeof raw === 'string' ? raw.trim() : '';
+  };
+
+  const hasCfgAnon = Object.hasOwn(cfg, 'ARIQ_ANONYMOUS');
+  const cfgAnon = cfg.ARIQ_ANONYMOUS === '1';
+  const procAnon = proc.ARIQ_ANONYMOUS === '1';
+  const forcedAnonymousBy = hasCfgAnon
+    ? cfgAnon
+      ? procAnon
+        ? 'both'
+        : 'mcp_config'
+      : null
+    : procAnon
+      ? 'process_env'
+      : null;
+
+  const ownToken = readVal('ARIQ_GITHUB_TOKEN');
+  const githubToken = readVal('GITHUB_TOKEN');
+  const hasOwnToken = Boolean(ownToken);
+  const hasGithubToken = Boolean(githubToken);
+  const ghFallbackDisabled = readVal('ARIQ_NO_GH_TOKEN') === '1';
+
+  const xdgHome = readVal('XDG_CONFIG_HOME');
+  const hasExplicitHome = Object.hasOwn(cfg, 'HOME') || Object.hasOwn(proc, 'HOME');
+  const effectiveHome = hasExplicitHome ? readVal('HOME') : homeDir;
+  const tokenPath = xdgHome
+    ? path.join(xdgHome, 'ariq', 'token')
+    : effectiveHome
+      ? path.join(effectiveHome, '.config', 'ariq', 'token')
+      : null;
+  const tokenLabel = xdgHome ? 'file:$XDG_CONFIG_HOME/ariq/token' : 'file:~/.config/ariq/token';
+
+  let tokenFileStatus = 'absent';
+  let tokenFileValid = false;
+  if (tokenPath) {
+    try {
+      const st = fs.lstatSync(tokenPath);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        tokenFileStatus = 'symlink_or_non_regular';
+      } else {
+        const content = fs.readFileSync(tokenPath, 'utf8').trim();
+        if (!content) {
+          tokenFileStatus = 'present_empty';
+        } else {
+          tokenFileStatus = 'present_non_empty';
+          tokenFileValid = VALID_TOKEN.test(content);
+        }
+      }
+    } catch (err) {
+      const code = err && typeof err === 'object' ? err.code : undefined;
+      tokenFileStatus = code === 'ENOENT' || code === 'ENOTDIR' ? 'absent' : 'unreadable';
+    }
+  }
+
+  const presentSources = [];
+  if (hasOwnToken) presentSources.push('env:ARIQ_GITHUB_TOKEN');
+  if (tokenFileStatus === 'present_non_empty') presentSources.push(tokenLabel);
+  else if (tokenFileStatus === 'unreadable') presentSources.push('file_unreadable');
+  else if (tokenFileStatus === 'symlink_or_non_regular') presentSources.push('file_symlink_or_non_regular');
+  if (hasGithubToken) presentSources.push('env:GITHUB_TOKEN');
+
+  const envVarsPresent = {
+    ARIQ_ANONYMOUS: forcedAnonymousBy !== null,
+    ARIQ_NO_GH_TOKEN: ghFallbackDisabled,
+    ARIQ_GITHUB_TOKEN: hasOwnToken,
+    GITHUB_TOKEN: hasGithubToken,
+  };
+
+  if (forcedAnonymousBy !== null) {
+    return {
+      mode: 'anonymous',
+      anonymous: true,
+      forcedAnonymousBy,
+      credentialSource: 'none',
+      ghFallbackDisabled,
+      envVarsPresent,
+      tokenFilePresent: tokenFileStatus === 'present_non_empty',
+      shadowedCredentialSources: presentSources,
+      note:
+        presentSources.length > 0
+          ? 'ARIQ_ANONYMOUS=1 skips all credential discovery, shadowing configured token source(s). Remove ARIQ_ANONYMOUS=1 and restart the host to use a token.'
+          : 'ARIQ_ANONYMOUS=1 forces anonymous mode (60 core req/hr per IP, 10 search req/min).',
+    };
+  }
+
+  let mode = 'unauthenticated_or_gh_fallback';
+  let credentialSource = 'gh_cli_fallback_unchecked';
+  let note =
+    'No env/file token detected; ARIQ may fall back to `gh auth token` at runtime (not executed by doctor). Prefer a public-only read-only Fine-grained PAT or set ARIQ_ANONYMOUS=1.';
+  if (hasOwnToken) {
+    if (VALID_TOKEN.test(ownToken)) {
+      mode = 'authenticated';
+      credentialSource = 'env:ARIQ_GITHUB_TOKEN';
+      note = 'Configured via ARIQ_GITHUB_TOKEN (value not inspected or logged). Restart the host after changing credentials.';
+    } else {
+      mode = 'error';
+      credentialSource = 'invalid:env:ARIQ_GITHUB_TOKEN';
+      note = 'ARIQ_GITHUB_TOKEN contains invalid characters (spaces or non-ASCII); ARIQ will reject it at runtime (value redacted).';
+    }
+  } else if (tokenFileStatus === 'present_non_empty') {
+    if (tokenFileValid) {
+      mode = 'authenticated';
+      credentialSource = tokenLabel;
+      note = `Configured via ${tokenLabel} (value not inspected or logged). Restart the host after changing credentials.`;
+    } else {
+      mode = 'error';
+      credentialSource = `invalid:${tokenLabel}`;
+      note = `Token file (${tokenLabel}) contains invalid characters (spaces or non-ASCII); ARIQ will reject it at runtime (value redacted).`;
+    }
+  } else if (tokenFileStatus === 'unreadable') {
+    mode = 'error';
+    credentialSource = 'file_unreadable';
+    note = `Token file (${tokenLabel}) exists but cannot be read; check permissions.`;
+  } else if (tokenFileStatus === 'symlink_or_non_regular') {
+    mode = 'unverified';
+    credentialSource = 'file_symlink_or_non_regular';
+    note = `Token file (${tokenLabel}) is a symlink or non-regular file; doctor did not read it.`;
+  } else if (hasGithubToken) {
+    if (VALID_TOKEN.test(githubToken)) {
+      mode = 'authenticated';
+      credentialSource = 'env:GITHUB_TOKEN';
+      note = 'Configured via GITHUB_TOKEN (value not inspected or logged). Restart the host after changing credentials.';
+    } else {
+      mode = 'error';
+      credentialSource = 'invalid:env:GITHUB_TOKEN';
+      note = 'GITHUB_TOKEN contains invalid characters (spaces or non-ASCII); ARIQ will reject it at runtime (value redacted).';
+    }
+  } else if (ghFallbackDisabled) {
+    mode = 'anonymous';
+    credentialSource = 'none';
+    note = 'No env/file token detected and ARIQ_NO_GH_TOKEN=1 disables gh fallback; running anonymously.';
+  }
+
+  return {
+    mode,
+    anonymous: credentialSource === 'none',
+    forcedAnonymousBy: null,
+    credentialSource,
+    ghFallbackDisabled,
+    envVarsPresent,
+    tokenFilePresent: tokenFileStatus === 'present_non_empty',
+    shadowedCredentialSources: [],
+    note,
+  };
+}
 
 /**
  * Separates what each check can prove. A later stage is never inferred from an earlier one,
@@ -268,6 +538,17 @@ export function parseManage(args) {
   };
 }
 
+function normalizeReceiptFiles(files) {
+  if (!isPlainObject(files)) return null;
+  const out = Object.create(null);
+  for (const [k, v] of Object.entries(files)) {
+    const norm = k.replace(/\\/g, '/');
+    if (norm in out) return null;
+    out[norm] = v;
+  }
+  return out;
+}
+
 function classifyRuntime(stamp, rt, shippedBytes) {
   if (!rt) return 'missing';
   if (!stamp || !stamp.runtimeHash) return 'unverified';
@@ -286,7 +567,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   ) {
     bad(help);
   }
-  const { parseTomlConfig, inspectJsonConfig, editAntigravityJsonConfig } = await loadParsers();
+  const { parseTomlConfig, inspectJsonConfig, editMcpJsonConfig } = await loadParsers();
 
   const { dir, skill, config } = layout(host, root);
   const runtime = path.join(dir, 'server.mjs');
@@ -390,11 +671,12 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   }
 
   const presentHashes = Object.fromEntries([...installed].map(([rel, p]) => [rel, hash(snapshot(root, p).bytes)]));
+  const normalizedReceiptFiles = stamp ? normalizeReceiptFiles(stamp.files) : null;
   const skillOk =
-    !!stamp &&
+    !!normalizedReceiptFiles &&
     !!presentHashes['SKILL.md'] &&
-    Object.keys(presentHashes).length === Object.keys(stamp.files).length &&
-    Object.entries(stamp.files).every(([k, v]) => presentHashes[k] === v);
+    Object.keys(presentHashes).length === Object.keys(normalizedReceiptFiles).length &&
+    Object.entries(normalizedReceiptFiles).every(([k, v]) => presentHashes[k] === v);
 
   const shippedExists = fs.existsSync(shipped);
   const shippedBytes = shippedExists ? fs.readFileSync(shipped) : null;
@@ -425,6 +707,11 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
       hostConversationVerified: 'not_tested',
       effectiveHostView: 'not_tested',
       configSource: 'selected scope only',
+      githubAuth: inspectDoctorGithubAuth({
+        configEnv: isPlainObject(oldEntry) ? oldEntry.env : null,
+        processEnv: process.env,
+        homeDir: scope === 'user' ? root : os.homedir(),
+      }),
       smoke: null,
     };
     // Never execute an unverified, outdated, or foreign runtime just because config points at it.
@@ -447,26 +734,11 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
           timeout: 8000,
           maxBuffer: 128 * 1024,
         });
-        status.effectiveHostView = 'not_verified';
-        if (r.status === 0) {
-          let v;
-          try {
-            v = JSON.parse(r.stdout);
-          } catch {
-            // Do not leak raw host stdout in diagnostics.
-          }
-          const t = v?.transport;
-          if (
-            v?.enabled === true &&
-            t?.type === 'stdio' &&
-            sameEntry({ command: t.command, args: t.args, env: t.env }, entry) &&
-            !(t.env_vars?.length) &&
-            !t.cwd
-          ) {
-            status.effectiveHostView = 'verified';
-            status.mcpRegistered = 'verified_effective_host_view';
-          }
-        }
+        status.effectiveHostView =
+          r.status === 0 && configState === 'configured_matching_scope'
+            ? parseCodexMcpGetJson(r.stdout || '', oldEntry)
+            : 'not_verified';
+        if (status.effectiveHostView === 'verified') status.mcpRegistered = 'verified_effective_host_view';
       } else if (host === 'claude') {
         // Approval state lives in the user's own Claude config, so the CLI needs the normal environment.
         const r = spawnSync(hostCli, ['mcp', 'get', 'ariq'], {
@@ -494,6 +766,10 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
           status.effectiveHostView = 'verified';
           status.mcpRegistered = 'verified_effective_host_view';
         }
+      }
+      if (status.effectiveHostView === 'not_verified' && !status.nextStep) {
+        status.nextStep =
+          'Host CLI check could not verify the "ariq" entry (CLI exited non-zero, timed out, or returned an unrecognized output format). Inspect the registration directly with your host CLI.';
       }
     }
     const commandOK = ['same_node_as_doctor', 'present_not_executed'].includes(status.registeredCommand);
@@ -554,7 +830,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   for (const [rel, p] of desired) {
     const bytes = fs.readFileSync(p);
     newFiles[rel] = hash(bytes);
-    if (!remove) txn.plan(path.join(skill, rel), body(bytes));
+    if (!remove) txn.plan(path.join(skill, ...rel.split('/')), body(bytes));
   }
   for (const [rel, p] of installed) {
     if (remove || !desired.has(rel)) txn.plan(p, null);
@@ -581,7 +857,7 @@ export async function manage({ action, host, scope, root, hostCli }, hooks = {})
   } else {
     // Claude .mcp.json and Antigravity mcp_config.json: lossless surgical edit via jsonc-parser,
     // preserving raw slices of all unrelated fields (including integers beyond MAX_SAFE_INTEGER).
-    const editResult = editAntigravityJsonConfig(
+    const editResult = editMcpJsonConfig(
       cs ? text : null,
       remove ? undefined : entry,
       { configCreated, mcpServersCreated },

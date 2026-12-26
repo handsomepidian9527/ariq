@@ -4,6 +4,91 @@
 
 ---
 
+## [2026-12-25] Engineering & Reliability 依序合併 #28–#33、Jarvis 合併前兩項補強與最終 main 驗收（已完成且驗證；維持 0.2.0-alpha.5，不發布）
+
+### 摘要
+依 Jarvis 條件式驗收指示，完成兩項合併前離線重現與修正後，依序以 merge commit 將 `#28` → `#29` → `#30` → `#31` → `#32` → `#33` 合併至 `main`（`d684d5b`），並將 Draft PR `#34`（`a9612e9`）獨有改進完整帶入正式 `main`（未直接合併 `#34`）。**版號維持 `0.2.0-alpha.5`，未建立新 Tag、未發布 npm，亦未觸及 Claude 的 `evals/`、研究／排名／正式 Skill 行為或外部 PR `#16`、`#20`。**
+
+### 新增與變更
+- **依序合併至 `main` 之 PR 與 Merge Commit：**
+  - PR `#28`（`ci/node24-actions-and-windows-matrix`）：`59fe4fe`（Node 20/22/24 與 Windows Node 22 CI 矩陣）
+  - PR `#29`（`fix/alpha5-readme-404-codesearch`）：`eb7e3bd`（含 CodeRabbit 架構發現修正：匿名 404 retry 最終回應仍確認可見性，避免誤報檔案不存在）
+  - PR `#30`（`fix/issue14-relaxed-gap-and-json-editor-rename`）：`4102e23`（確認先前 `mergeable: false` 為 `#28` 合併後 GitHub 非同步重算的暫態，更新前 API 已恢復 `mergeable: true` / `clean`）
+  - PR `#31`（`fix/cross-host-cli-parsing-and-win-compat`）：`1b24ef7`（含 `test/regressions/cli-format-drift.test.ts` 加入 Windows CI 矩陣）
+  - PR `#32`（`feat/github-quota-telemetry-and-doctor-auth`）：`fd7bbc5`（含 `github-quota.test.ts`、`doctor-auth.test.ts` 加入 Windows CI 矩陣及 `test/regressions/doctor-auth.test.ts` `win32` `EPERM` symlink 保護）
+  - PR `#33`（`feat/interrupt-continuation-checkpoint`）：`d684d5b`（因複雜 merge commit `8943efd` 遭 GitHub 快取為 `CONFLICTING/DIRTY`——但 `merge-tree` 驗證樹物件完全相同且零衝突標記——改以基於 `fd7bbc5` 之單一父節點線性 commit `2eddfc2` 推進，樹物件同為 `c4df3d392c7a23ec081721db4f841e87caf919df`；合併前已確認 `MERGEABLE` 與 0 未解決討論）
+- **Jarvis 合併前兩項補強（已先離線重現再修正，隨 `#33` 進入 `main`）：**
+  1. **`continuation` 保留 `relaxEmpty` 策略與來源資訊（`src/domain/continuation.ts`、`src/application/search-repos.ts`）：** 新增 `PendingRelaxedRetry`、`pendingOriginalQueries`、`pendingRelaxedRetries` 與 `relaxEmpty` 欄位，區分尚未執行的原始查詢與中斷的 relaxed retry（保留 `originalQuery`、`droppedTerms`）；僅剩 relaxed retry 時設 `relaxEmpty: false`，避免重複縮短或重跑已完成查詢。
+  2. **並行 primary 與 secondary 限流合併（`src/domain/continuation.ts`、`src/application/search-repos.ts`、`src/application/inspect-repo.ts`）：** 新增 `RateLimitEvent` 與 `mergeRateLimitInterruptions()`，任一事件為 secondary 即升級為 `github_secondary_rate_limit`（不建議切換 PAT），且取所有有效限流中**最晚**的 `resetAt` 作為 `retryAfter`，避免建議早於仍有效限流時間重試。
+- **Draft PR `#34`（`a9612e9`）差異核對：** `git diff --stat a9612e9..origin/main` 僅 4 個檔案有預期差異（`src/application/inspect-repo.ts`、`src/application/search-repos.ts`、`src/domain/continuation.ts`、`test/application/integration-reliability.test.ts`，共 +286/-52 行），內容全數為上述兩項補強與對應測試；`#34` 獨有的 typed primary/secondary rate-limit 傳遞、`test/application/integration-reliability.test.ts`（447 行）及 Windows CI 矩陣擴充與 `win32` `EPERM` 保護均已完整保留於 `main`。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 與 GitHub Actions 實際執行）
+- **`npm ci && npm run check`（`d684d5b` 乾淨 worktree）：** `npm ci` exit 0（147 套件，0 vulnerabilities）；`tsc --noEmit` 0 錯誤；build 完成；**`40/40` 測試檔、`507/507` 測試通過**（`4.63s`）。
+- **技能與授權聲明一致性：** `diff -ru skills integrations/antigravity/ariq/skills` 無差異；`RUNTIME_NOTICES.txt` 與 `scripts/bundled-notices.mjs .` 及 Antigravity 副本皆無差異。
+- **離線腳本與安全稽核：** `node scripts/demo.mjs` 與 `node scripts/explore.mjs` exit 0；`npm audit --audit-level=high` 回報 `0 vulnerabilities`。
+- **打包與 tarball 執行期探測（`/tmp/ariq-final-pack` 為暫存目錄，驗證後已刪除）：** `npm pack` 產生 `ariq-0.2.0-alpha.5.tgz`（`60` 檔，壓縮 `665.2 kB` / 解壓 `3.5 MB`，`shasum: a89ea468219ef3fd4658afdcb1ad8389b8ceaa52`）；解壓後 `scripts/cli.mjs --version` 輸出 `0.2.0-alpha.5`；`probeRuntime` 回報 `serverVersion: "0.2.0-alpha.5"`、`7` 個 MCP 工具、`smoke: "offline plan"`、`networkRequestsBySmoke: 0`。
+- **遠端 GitHub Actions CI：**
+  - PR `#33`（`2eddfc2`，run `51798680861`）：`verify (20)` / `verify (22)` / `verify (24)` / `verify-windows (22)` 皆 `completed / success`；`cubic · AI code reviewer` 因 force-push 後無法啟動增量審查而回 `neutral`（同一樹物件 `c4df3d392c7a23ec081721db4f841e87caf919df` 已於前次 `8943efd` 通過 `cubic` `SUCCESS` 且 0 未解決討論）；`CodeRabbit` 當時處於 `queued`。
+  - `main` push（`d684d5b`，run `51798862752`）：`verify (20)` / `verify (22)` / `verify (24)` / `verify-windows (22)` 皆 `completed / success`。
+
+### 已知限制與未驗證缺口
+- **未驗證：** 本輪未實測真實 GitHub 限流／Token 切換／私有 repo 轉態整合情境、未進行活體互動式 AI 宿主對話驗收、未於 Windows 提權環境實測 symlink 建立分支（`win32` `EPERM` 情境由保護分支跳過）。
+- **版本狀態：** `package.json` 維持 `0.2.0-alpha.5`，未建立 `v0.2.0-alpha.6` Tag 或發布新版本。
+
+---
+
+## [2026-12-25] 補充 GitHub 授權說明、alpha.5 匿名優先讀取與 Backlog 紀錄（PR #27 已修正審查意見並驗證，待遠端 CI 全綠後合併；不升版、不發布）
+
+### 摘要
+基於 `origin/main`（`8ef948dd1ca27d64cfd4e4ee7f0c2b4dcfe1c30b`）於獨立 worktree（分支 `docs/github-auth-guidance`）進行純文件更新，**未修改任何執行邏輯、版號（維持 `0.2.0-alpha.5`）或相依套件**，亦未干擾其他 Agent 進行中的 Issue #1 研究工作目錄。因 ARIQ 倉庫未設獨立 `docs/backlog.md`（與舊版 Needle 不同），3 項未來待辦統一記入既有 `MAINTENANCE_LOG.md`（本筆）與雙語 README 的 Roadmap 區塊。後續已採納 PR #27 上 Cubic（P2/P3）與 CodeRabbit（2 項 Minor）共 4 項文件精確度修正。
+
+### 新增與變更
+- **`README.md` / `README.zh-TW.md`（未觸及 `Compatibility Matrix` / `Current Limitations` 以避開開放中 PR #16 衝突）：**
+  1. Quick Start 方式 B 改為精簡指向下方新節，維持匿名免登入可用、不強制登入。
+  2. Quick Start 新增第 4 節（`#4-optional-github-auth-recommended-for-multi-repo-or-deep-research` / `#4-選用-github-授權多專案或深度研究建議`）：列出 GitHub 官方 REST API 限額表（Core `60/hr` per IP vs `5,000/hr`；Repo Search `10/min` vs `30/min`；Code Search 需驗證且 `10/min`），明示授權後仍可能因搜尋每分鐘限額或次級限流回傳 `rate_limited`；繁中版已依 Cubic P3 將「每輪」對齊為「每個工作階段」。
+  3. 優先推薦僅勾選 Public Repositories（read-only）之 Fine-grained PAT，並區分 `gh auth login` 預設通常包含較廣 OAuth 範圍（往往含私人 `repo` 權限），以及說明 `ARIQ_NO_GH_TOKEN=1` 僅停用 `gh` 回退。
+  4. 明確提醒啟用授權時須從 MCP 設定移除 `ARIQ_ANONYMOUS=1` 並**重新啟動 MCP 伺服器或 AI 宿主**（CodeRabbit #1：執行中的程序會快取已解析的 GitHub 來源），且透過 `scripts/cli.mjs` 安裝後手動編輯受管 MCP 項目會導致後續 `update`/`uninstall` 拒絕執行（CodeRabbit #2：Codex 雜湊不符、JSON 宿主 `sameEntry` 不符；執行前須還原或手動整合）。
+  5. 完整對齊 `src/infrastructure/github/token.ts` 憑證讀取順序：`ARIQ_ANONYMOUS=1` → `ARIQ_GITHUB_TOKEN` → `$XDG_CONFIG_HOME/ariq/token`（或 `$HOME/.config/ariq/token`）→ `GITHUB_TOKEN` → `gh auth token`（除非設 `ARIQ_NO_GH_TOKEN=1`）→ 匿名公開 REST。
+  6. 說明 `v0.2.0-alpha.5` 匿名優先讀取與 Token Fallback 機制，並依 Cubic P2 精確描述實際可見性檢查：於釋出內容前確認公開性（同一次工具呼叫內，讀取前可能重用先前的確認，而儲存庫中繼資料查詢直接檢查該次回應的可見性欄位；額外確認計入工作階段預算、不繞過次級限流，連結至 `SECURITY.md#public-repositories-only`）。
+  7. 修正 Migrating from Needle 節之憑證說明（原「僅讀取」表述不完整），並對齊 Troubleshooting 的 `rate_limited` 列（補上重新啟動提示）。
+- **`MAINTENANCE_LOG.md`：** 置頂新增本筆紀錄與下方 3 項 Backlog。
+
+### 規劃中／暫不實作之 Backlog 紀錄（僅記錄，尚未實作）
+1. **Deep 模式額度預檢：** 進入 `deep` 工作階段前檢查快取的 `X-RateLimit-*` 標頭（必要時可選呼叫不計入主額度的 `GET /rate_limit`，頻繁呼叫仍可能觸發次級限流），剩餘配額低於本輪預算時提前提醒且不阻擋匿名體驗。
+2. **可操作之限流提示：** 發生限流時明確區分主額度耗盡與搜尋／次級限流，於 GitHub 有提供時顯示重置時間，並提示設定僅公開唯讀 Fine-grained PAT 及移除 `ARIQ_ANONYMOUS=1`。
+3. **中斷後斷點續查：** 於 `rate_limited` 或 `budget_capped` 中斷後銜接既有進度而不重跑已完成查詢，並嚴守 ARIQ「預設零寫檔」原則（例如顯式啟用的續查狀態或可複製交接檢查點）。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 實際執行）
+- **初版 PR #27（commit `a8a3e5c`）：** `npm ci` exit 0（`147` 套件，`0 vulnerabilities`）；`npm run check` exit 0（`34/34` 檔、`454/454` 測試，`13.50s`）；`diff -ru skills ...` 與 `RUNTIME_NOTICES.txt` 無差異；`demo.mjs`/`explore.mjs` exit 0；`npm audit --audit-level=high` `0 vulnerabilities`；`npm pack --dry-run` `60` 檔（`650.0 kB` / `3.4 MB`）；遠端 CI `verify (20)` / `verify (22)` 皆 SUCCESS。
+- **採納 4 項審查修正後重驗：** `npm run check` exit 0（`tsc --noEmit` 0 錯誤、**`34/34` 測試檔、`454/454` 測試通過**，`4.39s`）；`git diff --check` exit 0；相對 Markdown 連結與錨點檢查 **`52/52` OK（`0` broken）**；README diff 隱私／機密掃描 `0` 命中。
+
+### 已知限制與下一步
+- **未驗證：** 本輪未實測真實 GitHub 限流／Token 切換或活體宿主對話。
+- **下一步：** 推送 PR #27 審查修正，待遠端 CI 全綠且無新增阻擋問題後以 merge commit 合併 #27；不升版、不發布。
+
+---
+
+## [2026-12-25] 準備 v0.2.0-alpha.5 安全修正候選版（未建立 Tag、未發布，待 Jarvis 最終確認）
+
+### 摘要
+PR #24 以 merge commit `8967672` 合併至 `main`：ARIQ 只讀取 GitHub 確認為公開的 repo。`v0.2.0-alpha.4` 與更早版本沒有這項保護，Token 讀得到的私有或內部 repo 內容可能會回傳。候選版另含已合併的 PR #15（`relaxed` 重試診斷）與 PR #22（回想的偏好不得當成目前需求）。PR #21 的研究資料不在打包內容中；PR #23 未包含。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 實際執行）
+- **`npm run check`：** exit 0，`434/434` 測試通過。
+- **打包後的伺服器，合成 GitHub 對照：** `alpha.4` 的 5 個 GitHub 工具都會回傳私有、內部與標示不明 repo 的內容；`alpha.5` 全部拒絕，公開 repo 仍可正常使用。同一次呼叫中途轉為私有的每個時點也沒有洩漏。
+- **安裝流程（隔離 HOME）：** Codex、Claude Code、Antigravity 的安裝、`alpha.4` → `alpha.5` 升級、`doctor` 與卸載皆成功。
+
+### 未驗證
+- 真實私有或內部 repo（依指示不測）；真實 GitHub 上匿名額度用完後切換 Token，以及次級限流。
+- Claude Code 核准後連線、各宿主活體對話、Codex CLI registry、Windows。
+
+### 後續修正清單（皆不會洩漏私有內容，不阻擋 `alpha.5`）
+1. **README 提示原因不正確：** `src/application/inspect-repo.ts` 在沒有取得 README 時，一律提示是 `readmeMode="none"`。repo 沒有 README、README 被擋下或讀取失敗時，應說明實際原因。
+2. **檔案可能誤報不存在：** 匿名讀檔得到 404 後、確認公開之前，repo 剛好轉為公開，會回報 `File not found`。可在確認公開後重讀一次，並計入請求預算。
+3. **程式碼搜尋結果未核對 repo：** `searchCode()` 只確認每筆結果為公開，沒有確認它屬於指定的 repo。應比對 `repository.full_name`，不符時拒絕或標示為 `partial`；改名轉址的 repo 需一併處理。
+
+---
+
 ## [2026-12-25] PR #15 採納 CodeRabbit 建議 #1、#3（本地驗證 `302/302` 通過，待遠端 CI 全綠後合併；建議 #2 暫緩於 Issue #14 追蹤，不升版發布、不關閉 #14）
 
 ### 摘要

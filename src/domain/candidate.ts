@@ -1,8 +1,8 @@
 /**
  * Candidate repository representation and multi-query round-robin deduplication/ranking.
  * Adapted from iDiagoValeta/mouseketool (commit 1f9e9fe7f0eb4c97989083482d7d03ffc42c0a4d, MIT).
- * Explicitly does NOT discard low-star repositories; only demotes empty shells
- * (0 stars, no description, no topics) below substantive candidates.
+ * Explicitly does NOT discard low-star repositories; only moves candidates with a named
+ * `DemotionReason` below the others. Star count alone is never a reason.
  */
 
 import type { RepoName } from './repo-name.ts';
@@ -19,12 +19,27 @@ export interface Candidate {
   language: string | null;
   defaultBranch?: string;
   openIssuesAndPrs?: number;
+  createdAt?: string;
+  /** GitHub's own estimate. 0 usually means empty, but can also be a tiny or just-created repository. */
+  sizeKb?: number;
+  fork?: boolean;
+  isTemplate?: boolean;
 }
+
+/** Why a candidate sorts below the others. Each is a metadata clue to check, not a verdict. */
+export type DemotionReason =
+  | 'empty_shell' // 0 stars, no description, no topics
+  | 'zero_size' // GitHub reports 0 KB
+  | 'archived_fork' // a fork that is also archived
+  | 'undescribed_template'; // marked as a template, with no description
 
 export interface RankedCandidate extends Candidate {
   matchedQueries: string[];
   matchCount: number;
   emptyShell?: boolean;
+  demotedFor?: DemotionReason[];
+  /** Never pushed again more than a day after creation. Shown only; it does not affect order. */
+  singleDayHistory?: boolean;
 }
 
 export interface MergeStats {
@@ -32,6 +47,10 @@ export interface MergeStats {
   returnedCount: number;
   droppedCount: number;
   emptyShellsDemoted: number;
+  demotedCount: number;
+  /** Demoted candidates that the cap left out of `candidates`, so they can still be opened by name.
+   *  At most `MAX_DEMOTED_LISTED`; `demotedCount` counts all of them, including those in `candidates`. */
+  demotedNotReturned?: Array<{ name: RepoName; reasons: DemotionReason[] }>;
   queriesWithResults: number;
   queriesRepresented: number;
 }
@@ -42,10 +61,27 @@ export interface MergeResultWithStats {
 }
 
 const DESCRIPTION_MAX_LEN = 240;
+export const MAX_DEMOTED_LISTED = 8;
 
 export function isEmptyShellCandidate(candidate: Candidate): boolean {
   const hasDescription = typeof candidate.description === 'string' && candidate.description.trim().length > 0;
   return candidate.stars === 0 && !hasDescription && candidate.topics.length === 0;
+}
+
+export function demotionReasons(candidate: Candidate): DemotionReason[] {
+  const reasons: DemotionReason[] = [];
+  if (isEmptyShellCandidate(candidate)) reasons.push('empty_shell');
+  if (candidate.sizeKb === 0) reasons.push('zero_size');
+  if (candidate.fork && candidate.archived) reasons.push('archived_fork');
+  if (candidate.isTemplate && !candidate.description?.trim()) reasons.push('undescribed_template');
+  return reasons;
+}
+
+export function hasSingleDayHistory(candidate: Candidate): boolean {
+  // Unknown or unparsable dates give NaN, which compares false. A fork can carry a push date from before it
+  // was created, which says nothing about its own history.
+  const elapsed = Date.parse(candidate.pushedAt) - Date.parse(candidate.createdAt ?? '');
+  return elapsed >= 0 && elapsed <= 24 * 60 * 60 * 1000;
 }
 
 export function shortenDescription(candidate: Candidate): Candidate {
@@ -60,7 +96,7 @@ export function shortenDescription(candidate: Candidate): Candidate {
 
 /**
  * Merges candidates from multiple queries with fair round-robin ordering:
- * 1. Non-empty-shell candidates before empty shells (0 stars, no desc, no topics).
+ * 1. Candidates without a `DemotionReason` before those with one.
  * 2. Multi-query consensus (more distinct matched queries) first.
  * 3. Round-robin rank (`bestRankInBatch` ascending) so every query contributes its top hits
  *    before the first query consumes all remaining slots.
@@ -75,7 +111,7 @@ export function mergeResultsWithStats(
     matchedQueries: string[];
     bestRankInBatch: number;
     firstBatchIndex: number;
-    emptyShell: boolean;
+    demotedFor: DemotionReason[];
   }
 
   const byName = new Map<RepoName, Entry>();
@@ -102,15 +138,16 @@ export function mergeResultsWithStats(
           matchedQueries: [batch.query],
           bestRankInBatch: rankInBatch,
           firstBatchIndex: batchIndex,
-          emptyShell: isEmptyShellCandidate(shortened),
+          demotedFor: demotionReasons(candidate), // before shortening, which turns a long blank description into "…"
         });
       }
     });
   });
 
   const sorted = Array.from(byName.values()).sort((a, b) => {
-    if (a.emptyShell !== b.emptyShell) {
-      return a.emptyShell ? 1 : -1;
+    const aDemoted = a.demotedFor.length > 0;
+    if (aDemoted !== b.demotedFor.length > 0) {
+      return aDemoted ? 1 : -1;
     }
     if (b.matchedQueries.length !== a.matchedQueries.length) {
       return b.matchedQueries.length - a.matchedQueries.length;
@@ -130,13 +167,23 @@ export function mergeResultsWithStats(
     }
   }
 
-  const emptyShellsDemoted = sorted.filter((e) => e.emptyShell).length;
-  const candidates: RankedCandidate[] = selected.map(({ candidate, matchedQueries, emptyShell }) => ({
-    ...candidate,
-    matchedQueries,
-    matchCount: matchedQueries.length,
-    ...(emptyShell ? { emptyShell: true } : {}),
-  }));
+  const emptyShellsDemoted = sorted.filter((e) => e.demotedFor.includes('empty_shell')).length;
+  const demotedNotReturned = sorted
+    .slice(cap)
+    .filter((e) => e.demotedFor.length > 0)
+    .slice(0, MAX_DEMOTED_LISTED)
+    .map((e) => ({ name: e.candidate.name, reasons: e.demotedFor }));
+  const candidates: RankedCandidate[] = selected.map(({ candidate, matchedQueries, demotedFor }) => {
+    const { createdAt: _createdAt, sizeKb: _sizeKb, ...shown } = candidate; // inputs to the clues below; omitted to keep responses small
+    return {
+      ...shown,
+      matchedQueries,
+      matchCount: matchedQueries.length,
+      ...(demotedFor.includes('empty_shell') ? { emptyShell: true } : {}),
+      ...(demotedFor.length ? { demotedFor } : {}),
+      ...(hasSingleDayHistory(candidate) ? { singleDayHistory: true } : {}),
+    };
+  });
 
   return {
     candidates,
@@ -145,6 +192,8 @@ export function mergeResultsWithStats(
       returnedCount: candidates.length,
       droppedCount: Math.max(0, sorted.length - candidates.length),
       emptyShellsDemoted,
+      demotedCount: sorted.filter((e) => e.demotedFor.length > 0).length,
+      ...(demotedNotReturned.length ? { demotedNotReturned } : {}),
       queriesWithResults: queriesWithResults.size,
       queriesRepresented: representedQueries.size,
     },

@@ -1,7 +1,12 @@
 // Sequential MCP handshake. Spawn only the known ARIQ bundle, never a command read from host config.
 import { spawn } from 'node:child_process';
 export async function probeRuntime(bundle) {
-  const proc=spawn(process.execPath,[bundle],{stdio:['pipe','pipe','ignore'],env:{ARIQ_ANONYMOUS:'1',ARIQ_NO_GH_TOKEN:'1'}});
+  const env={ARIQ_ANONYMOUS:'1',ARIQ_NO_GH_TOKEN:'1'};
+  if(process.platform==='win32'){
+    if(process.env.SystemRoot)env.SystemRoot=process.env.SystemRoot;
+    if(process.env.ComSpec)env.ComSpec=process.env.ComSpec;
+  }
+  const proc=spawn(process.execPath,[bundle],{stdio:['pipe','pipe','ignore'],env});
   let buf='',next=0,total=0,waiting,terminal;
   function end(e){terminal=e;if(waiting){waiting.reject(e);waiting=null;}}
   proc.on('error',end);
@@ -13,7 +18,7 @@ export async function probeRuntime(bundle) {
     if(total>512*1024){end(Error('stdio output limit'));proc.kill('SIGKILL');return;}
     buf+=chunk.toString();
     while(buf.includes('\n')){
-      const line=buf.slice(0,buf.indexOf('\n'));buf=buf.slice(buf.indexOf('\n')+1);
+      const line=buf.slice(0,buf.indexOf('\n')).replace(/\r$/,'');buf=buf.slice(buf.indexOf('\n')+1);
       let m;try{m=JSON.parse(line);}catch{end(Error('invalid stdio JSON'));return;}
       if(waiting&&m.id===waiting.id){
         const w=waiting;waiting=null;

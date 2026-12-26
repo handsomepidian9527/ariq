@@ -98,7 +98,7 @@ export function createAriqMcpServer(deps: {
           depth: input.depth,
           env: deps.env,
         });
-        return searchRepos({ source: await getSource(), budget }, { queries: input.queries, perQuery: input.perQuery, relaxEmpty: true });
+        return searchRepos({ source: await getSource(), budget }, { queries: input.queries, perQuery: input.perQuery, relaxEmpty: true, sessionId: input.sessionId });
       }),
   );
 
@@ -133,6 +133,7 @@ export function createAriqMcpServer(deps: {
             includeCi: input.includeCi,
             readmeMode: input.readmeMode,
             includeReadme: input.includeReadme,
+            sessionId: input.sessionId,
           },
         );
       }),
@@ -162,7 +163,7 @@ export function createAriqMcpServer(deps: {
         });
         return listTree(
           { source: await getSource(), budget },
-          { repo: input.repo, ref: input.ref, pathPrefix: input.pathPrefix, maxEntries: input.maxEntries },
+          { repo: input.repo, ref: input.ref, pathPrefix: input.pathPrefix, maxEntries: input.maxEntries, sessionId: input.sessionId },
         );
       }),
   );
@@ -203,6 +204,7 @@ export function createAriqMcpServer(deps: {
             startLine: input.startLine,
             endLine: input.endLine,
             maxLines: input.maxLines,
+            sessionId: input.sessionId,
           },
         );
         return input.outputMode === 'receipt' ? projectReadReceipt(result) : result;
@@ -230,7 +232,7 @@ export function createAriqMcpServer(deps: {
           depth: input.depth,
           env: deps.env,
         });
-        return searchCode({ source: await getSource(), budget }, { repo: input.repo, query: input.query, ref: input.ref });
+        return searchCode({ source: await getSource(), budget }, { repo: input.repo, query: input.query, ref: input.ref, sessionId: input.sessionId });
       }),
   );
 
