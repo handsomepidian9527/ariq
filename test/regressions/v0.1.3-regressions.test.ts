@@ -85,7 +85,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     }
   });
 
-  it('P1-1b: detects and protects nested file, directory, and broken symlinks inside managed ariq skill (even with --force)', async (ctx) => {
+  it.for(['file', 'directory'] as const)('P1-1b: protects nested and dangling %s links even with --force', async (kind, ctx) => {
     const project = await makeTempDir('ariq-p1-sym-nested-');
     const outside = await makeTempDir('ariq-p1-outside-nested-');
     const secretFile = join(outside, 'secret.txt');
@@ -99,23 +99,25 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     expect(inst.ok).toBe(true);
 
     const managedDir = join(skillsRoot, 'ariq');
-    const fileLink = join(managedDir, 'user-link.md');
-    const dirLink = join(managedDir, 'linked-dir');
-    const brokenLink = join(managedDir, 'dangling-link.md');
-    fileLinkOrSkip(ctx, secretFile, fileLink);
-    await symlink(outsideSubDir, dirLink, 'dir');
-    await symlink(join(outside, 'does-not-exist.md'), brokenLink, 'file');
+    const link = join(managedDir, 'user-link');
+    const brokenLink = join(managedDir, 'dangling-link');
+    const missing = join(outside, 'does-not-exist');
+    if (kind === 'directory') {
+      directoryLink(outsideSubDir, link);
+      directoryLink(missing, brokenLink);
+    } else {
+      fileLinkOrSkip(ctx, secretFile, link);
+      fileLinkOrSkip(ctx, missing, brokenLink);
+    }
 
     const inspection = await inspectSkillDir(managedDir);
     expect(inspection.state).toBe('symlink_protected');
-    expect(inspection.symlinks).toContain('user-link.md');
-    expect(inspection.symlinks).toContain('linked-dir');
-    expect(inspection.symlinks).toContain('dangling-link.md');
+    expect(inspection.symlinks).toContain('user-link');
+    expect(inspection.symlinks).toContain('dangling-link');
 
     const retry = await runInstall({ host: 'codex', scope: 'project', targetDir: project, force: true }, captureIo().io);
     expect(retry.ok).toBe(false);
-    expect((await lstat(fileLink)).isSymbolicLink()).toBe(true);
-    expect((await lstat(dirLink)).isSymbolicLink()).toBe(true);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
     expect((await lstat(brokenLink)).isSymbolicLink()).toBe(true);
 
     const uninst = await runInstall(
@@ -124,6 +126,9 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     );
     expect(uninst.ok).toBe(true);
     expect(uninst.preservedSkills).toEqual(['ariq']);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect((await lstat(brokenLink)).isSymbolicLink()).toBe(true);
+    expect(existsSync(missing)).toBe(false);
     expect(await readFile(secretFile, 'utf8')).toBe('outside-secret');
     expect(await readFile(join(outsideSubDir, 'keep.txt'), 'utf8')).toBe('keep-nested');
   });
