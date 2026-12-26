@@ -1,5 +1,5 @@
 // Integration only: local package + real registry CLI if installed, no real user HOME.
-// Prereq: npm ci && npm run build, Node 20.19+, python3.11+, tar, git, codex on PATH.
+// Prereq: npm ci && npm run build, tar, git, codex on PATH.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,20 +8,28 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {probeRuntime} from '../../scripts/probe-runtime.mjs';
 const root=fileURLToPath(new URL('../../',import.meta.url)),t=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-package-smoke-'));
-const h=path.join(t,'home'),proj=path.join(t,'project'),pkg=path.join(t,'unpacked');
+const win=process.platform==='win32';
+const h=path.join(t,'home'),proj=path.join(t,'project 測試'),pkg=path.join(t,'unpacked');
 const env={PATH:process.env.PATH,HOME:h,CODEX_HOME:path.join(h,'.codex'),npm_config_cache:path.join(t,'cache'),XDG_CONFIG_HOME:path.join(t,'xdg-config'),XDG_DATA_HOME:path.join(t,'xdg-data'),XDG_CACHE_HOME:path.join(t,'xdg-cache'),ARIQ_ANONYMOUS:'1'};
+if(win) Object.assign(env,{
+ USERPROFILE:h,APPDATA:path.join(h,'roaming'),LOCALAPPDATA:path.join(h,'local'),
+ SystemRoot:process.env.SystemRoot,ComSpec:process.env.ComSpec,TEMP:t,TMP:t,
+});
 const events=[];
 function run(cmd,args,cwd=t,ok=true){
  const r=spawnSync(cmd,args,{cwd,env,encoding:'utf8',timeout:20000,maxBuffer:2*1024*1024});
- if(ok&&r.status!==0)throw Error(cmd+' failed ('+r.status+'): '+r.stderr.slice(-512));
+ if(ok&&r.status!==0)throw Error(path.basename(cmd)+' failed ('+(r.error?.code??r.status)+'): '+(r.stderr??'').slice(-512));
  return r;
 }
 function record(name,details={}){events.push({name,...details});}
 try{
  for(const d of [env.CODEX_HOME,proj,pkg])fs.mkdirSync(d,{recursive:true});
- const cli=process.env.PATH.split(path.delimiter).map(p=>path.join(p,'codex')).find(p=>{try{fs.accessSync(p,fs.constants.X_OK);return true}catch{return false}});
+ const cli=process.env.PATH.split(path.delimiter).filter(path.isAbsolute).map(p=>path.join(p,win?'codex.exe':'codex')).find(p=>{try{fs.accessSync(p,fs.constants.X_OK);return true}catch{return false}});
  assert.ok(cli,'codex CLI is required for this smoke');
- const info=JSON.parse(run('npm',['pack','--offline','--json','--ignore-scripts','--pack-destination',t],root).stdout)[0];
+ // On Windows npm.cmd is a shell wrapper. Invoke the bundled npm CLI without a shell.
+ const pack=['pack','--offline','--json','--ignore-scripts','--pack-destination',t];
+ const npm=win?[process.execPath,path.join(path.dirname(process.execPath),'node_modules','npm','bin','npm-cli.js')]:['npm'];
+ const info=JSON.parse(run(npm[0],[...npm.slice(1),...pack],root).stdout)[0];
  run('tar',['-xzf',path.join(t,info.filename),'--strip-components=1','-C',pkg]);
  const packedEntry=path.join(pkg,JSON.parse(fs.readFileSync(path.join(pkg,'package.json'))).bin.ariq);
  const manage=(action,scope,extra=[],ok=true)=>run(process.execPath,[packedEntry,action,'--scope',scope,'--host','codex',...(scope==='project'?['--target',proj]:[]),...extra],t,ok);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { directoryLink } from './link-fixtures.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -217,7 +218,7 @@ describe('ARIQ safe legacy Needle detection & migration', () => {
 
     const skillsRoot = join(project, '.claude', 'skills');
     await mkdir(skillsRoot, { recursive: true });
-    await symlink(outside, join(skillsRoot, 'needle'), 'dir');
+    directoryLink(outside, join(skillsRoot, 'needle'));
     const unmanaged = join(skillsRoot, 'needle-search');
     await mkdir(unmanaged, { recursive: true });
     await writeFile(join(unmanaged, 'SKILL.md'), '# Unrelated tool\n', 'utf8');

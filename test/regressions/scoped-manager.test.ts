@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { directoryLink } from './link-fixtures.ts';
 // @ts-expect-error JS CLI
 import { manage,parseManage,parseAgyMcpListMatch,parseClaudeMcpGet,doctorStages } from '../../scripts/scoped-manager.mjs';
 const roots:string[]=[];
@@ -186,7 +187,7 @@ describe('explicit scoped lifecycle',()=>{
  it('refuses parent-directory symlinks inside scope anchor on install, update, uninstall, and doctor',async()=>{
   for(const rel of ['.agents','.codex','.ariq-local']){
    const o=opts();const outside=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-outside-'));roots.push(outside);
-   fs.symlinkSync(outside,path.join(o.root,rel),'dir');
+   directoryLink(outside,path.join(o.root,rel));
    for(const action of ['install','update','uninstall','doctor']){
     await expect(manage({...o,action})).rejects.toThrow(/symbolic link|non-directory/);
    }
@@ -307,7 +308,7 @@ describe('explicit scoped lifecycle',()=>{
   // Test symlinked .gemini directory rejected.
   const symRoot=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-sym-'));roots.push(symRoot);
   const outside=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-out-'));roots.push(outside);
-  fs.symlinkSync(outside,path.join(symRoot,'.gemini'),'dir');
+  directoryLink(outside,path.join(symRoot,'.gemini'));
   await expect(manage({action:'install',host:'antigravity',scope:'user',root:symRoot})).rejects.toThrow(/symbolic link|non-directory/);
   expect(fs.readdirSync(outside)).toEqual([]);
  });

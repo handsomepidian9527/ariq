@@ -80,15 +80,19 @@ jobs:
           npx vitest run
           test/domain
           test/application
+          test/evals/unknown-unknowns-score.test.ts
           test/infrastructure/github-rest-source.test.ts
           test/infrastructure/github-quota.test.ts
           test/infrastructure/public-repositories-only.test.ts
           test/infrastructure/mcp-stdio.e2e.test.ts
+          test/regressions/ariq-migration.test.ts
           test/regressions/cli-format-drift.test.ts
           test/regressions/doctor-auth.test.ts
+          test/regressions/scoped-manager.test.ts
           test/regressions/toml-parse.test.ts
           test/regressions/v0.1.4-mcp-contract.test.ts
           test/regressions/v0.1.1-regressions.test.ts
+          test/regressions/v0.1.3-regressions.test.ts
           test/regressions/v0.1.4-regressions.test.ts
           test/regressions/v0.2.0-public-alpha.test.ts
           test/regressions/value-integrity.test.ts

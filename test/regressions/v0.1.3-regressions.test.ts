@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { directoryLink, fileLinkOrSkip } from './link-fixtures.ts';
 // @ts-expect-error ESM helper script without generated .d.ts
 import { inspectSkillDir, runInstall } from '../../scripts/install.mjs';
 // @ts-expect-error ESM helper script without generated .d.ts
@@ -41,7 +42,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
   it('refuses symlinked host-config ancestors below selected anchor on install and uninstall', async () => {
     const project = await makeTempDir('ariq-parent-sym-');
     const outside = await makeTempDir('ariq-parent-outside-');
-    await symlink(outside, join(project, '.agents'), 'dir');
+    directoryLink(outside, join(project, '.agents'));
     const opts = {host: 'codex', scope: 'project', targetDir: project};
     for (const mode of [{}, {uninstall: true}, {force: true}, {dryRun: true}]) {
       await expect(runInstall({...opts, ...mode}, captureIo().io)).rejects.toThrow(/inside installation anchor/);
@@ -59,7 +60,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     const skillsRoot = join(project, '.agents', 'skills');
     await mkdir(skillsRoot, { recursive: true });
     const symSkill = join(skillsRoot, 'ariq');
-    await symlink(outside, symSkill, 'dir');
+    directoryLink(outside, symSkill);
 
     const inspection = await inspectSkillDir(symSkill);
     expect(inspection.state).toBe('symlink_protected');
@@ -84,7 +85,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     }
   });
 
-  it('P1-1b: detects and protects nested file, directory, and broken symlinks inside managed ariq skill (even with --force)', async () => {
+  it.for(['file', 'directory'] as const)('P1-1b: protects nested and dangling %s links even with --force', async (kind, ctx) => {
     const project = await makeTempDir('ariq-p1-sym-nested-');
     const outside = await makeTempDir('ariq-p1-outside-nested-');
     const secretFile = join(outside, 'secret.txt');
@@ -98,23 +99,25 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     expect(inst.ok).toBe(true);
 
     const managedDir = join(skillsRoot, 'ariq');
-    const fileLink = join(managedDir, 'user-link.md');
-    const dirLink = join(managedDir, 'linked-dir');
-    const brokenLink = join(managedDir, 'dangling-link.md');
-    await symlink(secretFile, fileLink, 'file');
-    await symlink(outsideSubDir, dirLink, 'dir');
-    await symlink(join(outside, 'does-not-exist.md'), brokenLink, 'file');
+    const link = join(managedDir, 'user-link');
+    const brokenLink = join(managedDir, 'dangling-link');
+    const missing = join(outside, 'does-not-exist');
+    if (kind === 'directory') {
+      directoryLink(outsideSubDir, link);
+      directoryLink(missing, brokenLink);
+    } else {
+      fileLinkOrSkip(ctx, secretFile, link);
+      fileLinkOrSkip(ctx, missing, brokenLink);
+    }
 
     const inspection = await inspectSkillDir(managedDir);
     expect(inspection.state).toBe('symlink_protected');
-    expect(inspection.symlinks).toContain('user-link.md');
-    expect(inspection.symlinks).toContain('linked-dir');
-    expect(inspection.symlinks).toContain('dangling-link.md');
+    expect(inspection.symlinks).toContain('user-link');
+    expect(inspection.symlinks).toContain('dangling-link');
 
     const retry = await runInstall({ host: 'codex', scope: 'project', targetDir: project, force: true }, captureIo().io);
     expect(retry.ok).toBe(false);
-    expect((await lstat(fileLink)).isSymbolicLink()).toBe(true);
-    expect((await lstat(dirLink)).isSymbolicLink()).toBe(true);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
     expect((await lstat(brokenLink)).isSymbolicLink()).toBe(true);
 
     const uninst = await runInstall(
@@ -123,11 +126,14 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
     );
     expect(uninst.ok).toBe(true);
     expect(uninst.preservedSkills).toEqual(['ariq']);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect((await lstat(brokenLink)).isSymbolicLink()).toBe(true);
+    expect(existsSync(missing)).toBe(false);
     expect(await readFile(secretFile, 'utf8')).toBe('outside-secret');
     expect(await readFile(join(outsideSubDir, 'keep.txt'), 'utf8')).toBe('keep-nested');
   });
 
-  it('P1-1c: detects symlinked .ariq-managed.json and refuses symlinked .ariq-install.json receipt', async () => {
+  it('P1-1c: detects symlinked .ariq-managed.json and refuses symlinked .ariq-install.json receipt', async (ctx) => {
     const project = await makeTempDir('ariq-p1-sym-meta-');
     const outside = await makeTempDir('ariq-p1-outside-meta-');
     const fakeMarker = join(outside, 'marker.json');
@@ -135,7 +141,7 @@ describe('ARIQ installer hardening & mode-switching regressions', () => {
 
     const skillDir = join(project, '.agents', 'skills', 'ariq');
     await mkdir(skillDir, { recursive: true });
-    await symlink(fakeMarker, join(skillDir, '.ariq-managed.json'), 'file');
+    fileLinkOrSkip(ctx, fakeMarker, join(skillDir, '.ariq-managed.json'));
 
     const inspection = await inspectSkillDir(skillDir);
     expect(inspection.state).toBe('symlink_protected');
