@@ -3,7 +3,7 @@
  * round-robin multi-query merging, per-query status distinction, and zero star-count cutoffs.
  */
 
-import { MAX_DEMOTED_LISTED, mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
+import { MAX_DEMOTED_LISTED, mergeResultsWithStats, type Candidate, type DiversifyBy, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
 import {
   classifyRateLimitReason,
@@ -134,16 +134,24 @@ export interface SearchReposResult {
   budget: CallBudgetSnapshot;
 }
 
+interface SearchReposInput {
+  queries: string[];
+  perQuery?: number;
+  relaxEmpty?: boolean;
+  sessionId?: string;
+  diversifyBy?: DiversifyBy;
+}
+
 export async function searchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean; sessionId?: string },
+  input: SearchReposInput,
 ): Promise<SearchReposResult> {
   return deps.budget.withActiveSpan(() => runSearchRepos(deps, input));
 }
 
 async function runSearchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean; sessionId?: string },
+  input: SearchReposInput,
 ): Promise<SearchReposResult> {
   const { source, budget } = deps;
   const scope = budget.beginCall();
@@ -389,13 +397,18 @@ async function runSearchRepos(
   const { candidates: merged, stats } = mergeResultsWithStats(
     batches.map(({ query, candidates }) => ({ query, candidates })),
     budget.limits.maxCandidates,
+    input.diversifyBy,
   );
   budget.recordCandidates(merged.length);
 
   if (stats.droppedCount > 0) {
+    const ranking = input.diversifyBy ? `round-robin diversified by ${input.diversifyBy}` : 'round-robin';
     scope.addGap(
-      `Candidate cap applied: returned ${stats.returnedCount}/${stats.totalUniqueFound} unique candidates (${stats.droppedCount} dropped; ${stats.queriesRepresented}/${stats.queriesWithResults} non-empty queries represented via round-robin${stats.demotedCount > 0 ? `; ${stats.demotedCount} demoted, see demotedFor and candidateStats.demotedNotReturned (lists at most ${MAX_DEMOTED_LISTED})` : ''}).`,
+      `Candidate cap applied: returned ${stats.returnedCount}/${stats.totalUniqueFound} unique candidates (${stats.droppedCount} dropped; ${stats.queriesRepresented}/${stats.queriesWithResults} non-empty queries represented via ${ranking}${stats.demotedCount > 0 ? `; ${stats.demotedCount} demoted, see demotedFor and candidateStats.demotedNotReturned (lists at most ${MAX_DEMOTED_LISTED})` : ''}).`,
     );
+    if (stats.diversification?.displaced.length) {
+      scope.addGap('See candidateStats.diversification.displaced for leads the default shortlist would include. Inspect by name or omit diversifyBy.');
+    }
   } else if (stats.demotedCount > 0) {
     scope.addGap(
       `Sorted ${stats.demotedCount} candidate(s) last because of metadata clues listed in demotedFor (never star count alone). Inspect one anyway if it fits.`,
@@ -478,6 +491,7 @@ async function runSearchRepos(
           ...(pendingRelaxedRetries.length > 0 ? { pendingRelaxedRetries } : {}),
           ...(effectiveRelaxEmpty !== undefined ? { relaxEmpty: effectiveRelaxEmpty } : {}),
           ...(input.perQuery !== undefined ? { perQuery } : {}),
+          ...(input.diversifyBy ? { diversifyBy: input.diversifyBy } : {}),
         },
       })
     : undefined;

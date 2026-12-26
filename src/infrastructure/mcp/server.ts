@@ -82,12 +82,13 @@ export function createAriqMcpServer(deps: {
     'ariq_search_repos',
     {
       description:
-        'Manual /ariq only. Search public GitHub repos concurrently with privacy filter, no star cutoff, round-robin ranking, and explicit status per query.',
+        'Manual /ariq only. Search public GitHub repos. Privacy filter, no star cutoff, per-query status. Round-robin or distinct values first.',
       inputSchema: {
-        queries: z.array(z.string()).min(1).max(15).describe('1-15 public technical queries'),
-        depth: DEPTH_SCHEMA.describe('quick | standard | deep'),
-        sessionId: z.string().optional().describe('In-memory session id for shared budgets'),
+        queries: z.array(z.string()).min(1).max(15).describe('Public technical queries'),
+        depth: DEPTH_SCHEMA,
+        sessionId: z.string().optional().describe('Shared in-memory budget ID'),
         perQuery: z.number().int().min(1).max(20).optional().describe('Default 5 (quick, max 8) or 10 (standard/deep)'),
+        diversifyBy: z.enum(['owner', 'language']).optional(),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -98,7 +99,10 @@ export function createAriqMcpServer(deps: {
           depth: input.depth,
           env: deps.env,
         });
-        return searchRepos({ source: await getSource(), budget }, { queries: input.queries, perQuery: input.perQuery, relaxEmpty: true, sessionId: input.sessionId });
+        return searchRepos(
+          { source: await getSource(), budget },
+          { queries: input.queries, perQuery: input.perQuery, diversifyBy: input.diversifyBy, relaxEmpty: true, sessionId: input.sessionId },
+        );
       }),
   );
 

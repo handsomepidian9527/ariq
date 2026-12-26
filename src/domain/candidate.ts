@@ -1,8 +1,7 @@
 /**
  * Candidate repository representation and multi-query round-robin deduplication/ranking.
  * Adapted from iDiagoValeta/mouseketool (commit 1f9e9fe7f0eb4c97989083482d7d03ffc42c0a4d, MIT).
- * Explicitly does NOT discard low-star repositories; only moves candidates with a named
- * `DemotionReason` below the others. Star count alone is never a reason.
+ * Star count alone is never a reason to exclude or demote a repository.
  */
 
 import type { RepoName } from './repo-name.ts';
@@ -42,6 +41,8 @@ export interface RankedCandidate extends Candidate {
   singleDayHistory?: boolean;
 }
 
+export type DiversifyBy = 'owner' | 'language';
+
 export interface MergeStats {
   totalUniqueFound: number;
   returnedCount: number;
@@ -51,6 +52,16 @@ export interface MergeStats {
   /** Demoted candidates that the cap left out of `candidates`, so they can still be opened by name.
    *  At most `MAX_DEMOTED_LISTED`; `demotedCount` counts all of them, including those in `candidates`. */
   demotedNotReturned?: Array<{ name: RepoName; reasons: DemotionReason[] }>;
+  /** Compared with the default shortlist at the same cap. */
+  diversification?: {
+    by: DiversifyBy;
+    /** Extra hits for the same repository, across all batches, merged before ranking. */
+    duplicateHitsMerged: number;
+    /** Repeated owners or languages moved later but still returned. */
+    deferred: RepoName[];
+    /** Repeated owners or languages pushed out of the shortlist by the cap. */
+    displaced: RepoName[];
+  };
   queriesWithResults: number;
   queriesRepresented: number;
 }
@@ -94,6 +105,46 @@ export function shortenDescription(candidate: Candidate): Candidate {
   };
 }
 
+interface Entry {
+  candidate: Candidate;
+  matchedQueries: string[];
+  bestRankInBatch: number;
+  firstBatchIndex: number;
+  demotedFor: DemotionReason[];
+}
+
+/** Stable first-of-each pass over known values. Keep demoted and unknown slots fixed. */
+function diversify(entries: Entry[], by: DiversifyBy, cap: number, duplicateHitsMerged: number) {
+  const seen = new Set<string>();
+  const slots: number[] = [];
+  const first: number[] = [];
+  const repeats: number[] = [];
+  entries.forEach((entry, index) => {
+    if (entry.demotedFor.length) return;
+    const { name, language } = entry.candidate;
+    const value = by === 'owner' ? name.split('/')[0] : language;
+    const key = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (!key) return;
+    slots.push(index);
+    (seen.has(key) ? repeats : first).push(index);
+    seen.add(key);
+  });
+
+  const ranked = [...entries];
+  const deferred: RepoName[] = [];
+  const displaced: RepoName[] = [];
+  first.concat(repeats).forEach((oldRank, index) => {
+    const newRank = slots[index]!;
+    const entry = entries[oldRank]!;
+    ranked[newRank] = entry;
+    // Compare only with the original top K. This also bounds both lists together by K.
+    if (oldRank < cap && newRank > oldRank) {
+      (newRank >= cap ? displaced : deferred).push(entry.candidate.name);
+    }
+  });
+  return { ranked, diversification: { by, duplicateHitsMerged, deferred, displaced } };
+}
+
 /**
  * Merges candidates from multiple queries with fair round-robin ordering:
  * 1. Candidates without a `DemotionReason` before those with one.
@@ -101,21 +152,16 @@ export function shortenDescription(candidate: Candidate): Candidate {
  * 3. Round-robin rank (`bestRankInBatch` ascending) so every query contributes its top hits
  *    before the first query consumes all remaining slots.
  * 4. Deterministic batch order tie-breaker.
+ * 5. Optional first-of-each diversification before the candidate cap.
  */
 export function mergeResultsWithStats(
   batches: Array<{ query: string; candidates: Candidate[] }>,
   limit: number,
+  diversifyBy?: DiversifyBy,
 ): MergeResultWithStats {
-  interface Entry {
-    candidate: Candidate;
-    matchedQueries: string[];
-    bestRankInBatch: number;
-    firstBatchIndex: number;
-    demotedFor: DemotionReason[];
-  }
-
   const byName = new Map<RepoName, Entry>();
   const queriesWithResults = new Set<string>();
+  let duplicateHitsMerged = 0;
 
   batches.forEach((batch, batchIndex) => {
     if (batch.candidates.length > 0) {
@@ -125,6 +171,7 @@ export function mergeResultsWithStats(
       const key = candidate.name.toLowerCase();
       const existing = byName.get(key);
       if (existing) {
+        duplicateHitsMerged += 1;
         if (!existing.matchedQueries.includes(batch.query)) {
           existing.matchedQueries.push(batch.query);
         }
@@ -158,8 +205,10 @@ export function mergeResultsWithStats(
     return a.firstBatchIndex - b.firstBatchIndex;
   });
 
-  const cap = Math.max(0, limit);
-  const selected = sorted.slice(0, cap);
+  const cap = Math.max(0, Math.floor(limit));
+  const diversified = diversifyBy ? diversify(sorted, diversifyBy, cap, duplicateHitsMerged) : undefined;
+  const ranked = diversified?.ranked ?? sorted;
+  const selected = ranked.slice(0, cap);
   const representedQueries = new Set<string>();
   for (const entry of selected) {
     for (const q of entry.matchedQueries) {
@@ -168,7 +217,7 @@ export function mergeResultsWithStats(
   }
 
   const emptyShellsDemoted = sorted.filter((e) => e.demotedFor.includes('empty_shell')).length;
-  const demotedNotReturned = sorted
+  const demotedNotReturned = ranked
     .slice(cap)
     .filter((e) => e.demotedFor.length > 0)
     .slice(0, MAX_DEMOTED_LISTED)
@@ -194,6 +243,7 @@ export function mergeResultsWithStats(
       emptyShellsDemoted,
       demotedCount: sorted.filter((e) => e.demotedFor.length > 0).length,
       ...(demotedNotReturned.length ? { demotedNotReturned } : {}),
+      ...(diversified ? { diversification: diversified.diversification } : {}),
       queriesWithResults: queriesWithResults.size,
       queriesRepresented: representedQueries.size,
     },
