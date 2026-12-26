@@ -243,10 +243,10 @@ npm run uninstall:codex -- --target /path/to/your-project
 |---|---|---|---|
 | **Plugin / manifest 驗證** | **已於 `alpha.5` 驗證**（`agy plugin validate --strict`：`findings: []`、`skills: 1`、`mcpServers: 1`、`rules: 1`） | 部分（已備 `.codex-plugin/plugin.json`） | 部分（已備 `.claude-plugin/plugin.json`） |
 | **作用域生命週期與遷移** | **已於 `alpha.5` 驗證**（user scope tarball 生命週期、`alpha.4` → `alpha.5` 升級） | **已於 `alpha.5` 驗證 tarball 生命週期與 `alpha.4` → `alpha.5` 升級**（未使用 Codex CLI）；CLI registry 已於 `alpha.3` 驗證（之後未重跑） | **已於 `alpha.5` 驗證**（`.mcp.json` 合併、`alpha.4` → `alpha.5` 升級、卸載、`doctor --host-cli` pending）；移除註冊後卸載與 rejected/preflight 狀態已於 `alpha.4` 驗證 |
-| **MCP 工具探索（預設 7 個 `ariq_*` 工具）** | `alpha.3` 已實機驗證 ACP（**之後未重跑**） | 尚未驗證 | 部分（腳本化格式擷取中 `claude -p` init 列出 `connected`＋7 工具；**互動核准後連線尚未驗證**） |
-| **閒聊不觸發** | `alpha.3` 已實機驗證 ACP（**之後未重跑**） | 尚未驗證 | **尚未驗證** |
-| **明確 `/ariq search quick`** | `alpha.3` 已實機驗證 ACP（**之後未重跑**） | 尚未驗證 | **尚未驗證** |
-| **多輪 `/ariq` 探索** | `alpha.2`（`agy 1.6.2`）已實機驗證 ACP（**之後未重跑**） | 尚未驗證 | **尚未驗證** |
+| **MCP 工具探索（預設 7 個 `ariq_*` 工具）** | `alpha.3` 已實機驗證 ACP（**之後未重跑**） | 尚未驗證 | 部分（`4d5b42a` 上 `claude -p` 活體對話：`connected`＋7 工具，**`alpha.5` 未重測**；**互動核准提示尚未驗證**） |
+| **閒聊不觸發** | `alpha.3` 已實機驗證 ACP（**之後未重跑**） | 尚未驗證 | 已於 `4d5b42a` 以 `claude -p` 驗證（**`alpha.5` 未重測**） |
+| **明確 `/ariq search quick`** | `alpha.3` 已實機驗證 ACP（**之後未重跑**） | 尚未驗證 | 已於 `4d5b42a` 以 `claude -p` 驗證（**`alpha.5` 未重測**） |
+| **多輪 `/ariq` 探索** | `alpha.2`（`agy 1.6.2`）已實機驗證 ACP（**之後未重跑**） | 尚未驗證 | 部分（`4d5b42a` 上以獨立 `claude -p` 程序搭配 `--resume`：`--resume` 恢復了聊天紀錄，但未恢復記憶體中的 `ariq_explore` Session；後續回合未呼叫 `ariq_*`；**`alpha.5` 未重測**） |
 | **異常揭露（`ariq_explore`）** | 已透過真實 stdio JSON-RPC 驗證 | 尚未驗證 | 尚未驗證 |
 
 詳見 [docs/platform-compatibility.md](./docs/platform-compatibility.md) 與 [docs/mcp-compatibility.md](./docs/mcp-compatibility.md)。
@@ -294,7 +294,7 @@ npm run uninstall:codex -- --target /path/to/your-project
 - **URL 保守拒收：** 含 query string、編碼分隔符或疑似密鑰片段的 URL 會被 `ariq_explore` 拒收；必要的含參數連結請留在宿主筆記中。
 - **跨宿主保護非硬性鎖：** 手動觸發仍依賴宿主遵守 skill frontmatter 與規則。
 - **Public Alpha 階段僅提供 GitHub Release tarball 與原始碼安裝（npm 暫緩）：** 請從 `v0.2.0-alpha.5` GitHub Release 下載 `.tgz` 或透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
-- **未驗證宿主與平台：** `v0.2.0-alpha.5` 尚未實測 Claude Code 互動核准後連線與活體對話、Codex CLI 活體對話，亦未驗證 Windows 權限與路徑；Antigravity 活體 ACP 為 `v0.2.0-alpha.3` 實測，之後未重跑。
+- **未驗證宿主與平台：** `v0.2.0-alpha.5` 尚未實測 Claude Code 互動核准提示、互動式對話與 `alpha.5` 活體重測（僅於 `4d5b42a` 測過非互動 `claude -p`）、Codex CLI 活體對話，亦未驗證 Windows 權限與路徑；Antigravity 活體 ACP 為 `v0.2.0-alpha.3` 實測，之後未重跑。
 - **不宣稱已證明優勢或省 Token：** ARIQ **不**宣稱已證明相較原生 AI 節省總 Token 或提升整體回答品質。
 
 ---

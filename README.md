@@ -244,10 +244,10 @@ Host versions used for each check are in [docs/platform-compatibility.md](./docs
 |---|---|---|---|
 | **Manifest / plugin validation** | **Verified on `alpha.5`** (`agy plugin validate --strict`: `findings: []`, `skills: 1`, `mcpServers: 1`, `rules: 1`) | Partial (`.codex-plugin/plugin.json` prepared) | Partial (`.claude-plugin/plugin.json` prepared) |
 | **Scoped lifecycle & migration** | **Verified on `alpha.5`** (user-scope tarball lifecycle, `alpha.4` → `alpha.5` upgrade) | **Tarball lifecycle and `alpha.4` → `alpha.5` upgrade verified on `alpha.5`** (without Codex CLI); CLI registry verified on `alpha.3` (not re-run since) | **Verified on `alpha.5`** (`.mcp.json` merge, `alpha.4` → `alpha.5` upgrade, uninstall, `doctor --host-cli` pending); detached uninstall and rejected/preflight states verified on `alpha.4` |
-| **MCP tool discovery (`7` default `ariq_*` tools)** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | Partial (`claude -p` init lists `connected` + 7 tools during format capture; **approved interactive connection not yet verified**) |
-| **Casual-chat non-trigger** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | **Not yet verified** |
-| **Direct `/ariq search quick`** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | **Not yet verified** |
-| **Multi-turn `/ariq` exploration** | Live ACP verified on `alpha.2` (`agy 1.6.2`, **not re-run since**) | Not yet verified | **Not yet verified** |
+| **MCP tool discovery (`7` default `ariq_*` tools)** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | Partial (live `claude -p` sessions on `4d5b42a`: `connected` + 7 tools, **not re-run on `alpha.5`**; **interactive approval prompt not yet verified**) |
+| **Casual-chat non-trigger** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | Verified on `4d5b42a` with `claude -p` (**not re-run on `alpha.5`**) |
+| **Direct `/ariq search quick`** | Live ACP verified on `alpha.3` (**not re-run since**) | Not yet verified | Verified on `4d5b42a` with `claude -p` (**not re-run on `alpha.5`**) |
+| **Multi-turn `/ariq` exploration** | Live ACP verified on `alpha.2` (`agy 1.6.2`, **not re-run since**) | Not yet verified | Partial on `4d5b42a` (`claude -p` + `--resume` across separate processes: `--resume` restored chat history without the in-memory `ariq_explore` session; follow-up turn made no `ariq_*` calls; **not re-run on `alpha.5`**) |
 | **Abnormal disclosures (`ariq_explore`)** | Verified via stdio JSON-RPC | Not yet verified | Not yet verified |
 
 See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs/mcp-compatibility.md](./docs/mcp-compatibility.md) for exact versioned evidence and proxy details.
@@ -295,7 +295,7 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 - **URL conservatism:** `ariq_explore` rejects URLs containing query strings, encoded delimiters, or secret-like fragments. Keep necessary query-bearing links in the host's own notes.
 - **No automatic cross-host guarantees:** Manual-only enforcement depends on the host respecting skill frontmatter and rules.
 - **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.5` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.
-- **Unverified hosts & platforms:** Claude Code approved interactive connection & live chats, Codex CLI live model chats, and Windows permissions/paths have **not** yet been verified on `v0.2.0-alpha.5`. Antigravity live ACP was verified on `v0.2.0-alpha.3` and has not been re-run since.
+- **Unverified hosts & platforms:** Claude Code interactive approval prompt, interactive chats, and `alpha.5` live re-runs (non-interactive `claude -p` was tested on `4d5b42a` only), Codex CLI live model chats, and Windows permissions/paths have **not** yet been verified on `v0.2.0-alpha.5`. Antigravity live ACP was verified on `v0.2.0-alpha.3` and has not been re-run since.
 - **No proven advantage or token savings:** ARIQ does **not** claim to save total billed tokens or improve overall answer quality compared to native AI assistants.
 
 ---
