@@ -294,7 +294,7 @@ npm run uninstall:codex -- --target /path/to/your-project
 - **URL 保守拒收：** 含 query string、編碼分隔符或疑似密鑰片段的 URL 會被 `ariq_explore` 拒收；必要的含參數連結請留在宿主筆記中。
 - **跨宿主保護非硬性鎖：** 手動觸發仍依賴宿主遵守 skill frontmatter 與規則。
 - **Public Alpha 階段僅提供 GitHub Release tarball 與原始碼安裝（npm 暫緩）：** 請從 `v0.2.0-alpha.5` GitHub Release 下載 `.tgz` 或透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。
-- **未驗證宿主與平台：** `v0.2.0-alpha.5` 尚未實測 Claude Code 互動核准提示、互動式對話與 `alpha.5` 活體重測（僅於 `4d5b42a` 測過非互動 `claude -p`）、Codex CLI 活體對話，亦未驗證 Windows 權限與路徑；Antigravity 活體 ACP 為 `v0.2.0-alpha.3` 實測，之後未重跑。
+- **未驗證宿主與平台：** `v0.2.0-alpha.5` 尚未實測 Claude Code 互動核准提示、互動式對話與 `alpha.5` 活體重測（僅於 `4d5b42a` 測過非互動 `claude -p`）、Codex CLI 活體對話，亦未驗證 Windows 特殊權限情境。Windows 上的 [Codex 與 Antigravity CLI 隔離測試](docs/platform-compatibility.md#windows-run) 已通過，涵蓋空格與非 ASCII 字元路徑。Antigravity 活體 ACP 為 `v0.2.0-alpha.3` 實測，之後未重跑。
 - **不宣稱已證明優勢或省 Token：** ARIQ **不**宣稱已證明相較原生 AI 節省總 Token 或提升整體回答品質。
 
 ---

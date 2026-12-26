@@ -1,0 +1,2 @@
+# The published study verifies these exact bytes against SEALS.sha256.
+evals/unknown-unknowns/** text eol=lf
