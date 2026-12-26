@@ -38,7 +38,7 @@ Claude Code, elevated file symlinks, custom ACLs and network drives were **Not t
 
 ### Codex skill scope on Windows
 
-On 2026-12-26 we repeated skill discovery with a local pack of `1fe357f` and the same Windows, Node and Codex versions as above. The [scoped smoke](../test/manual/scoped-host-smoke.mjs) verified user MCP registration. We separately queried `skills/list` from a sibling Git project. Both the sandboxed and ordinary runs returned the following results with zero skill errors.
+On 2026-12-26 we repeated skill discovery with a local pack of `1fe357f` and the same Windows, Node and Codex versions as above. The [scoped smoke test](https://github.com/handsomepidian9527/ariq/blob/1fe357f400d9ab0289c6a18008a447e7f3839e26/test/manual/scoped-host-smoke.mjs) verified user MCP registration. We separately queried `skills/list` from a sibling Git project. Both the sandboxed and ordinary runs returned the following results with zero skill errors.
 
 | Directory in `cwds` | After user install | After uninstall |
 |---|---|---|
