@@ -1,0 +1,122 @@
+[
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "plain",
+    "task": "plan",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "plain",
+    "task": "search",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "plain",
+    "task": "observe",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "plain",
+    "task": "limited",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "plain",
+    "task": "failed",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "template",
+    "task": "plan",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "template",
+    "task": "search",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "template",
+    "task": "observe",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "template",
+    "task": "limited",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-135M-Instruct",
+    "arm": "template",
+    "task": "failed",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "plain",
+    "task": "plan",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "plain",
+    "task": "search",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "plain",
+    "task": "observe",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "plain",
+    "task": "limited",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "plain",
+    "task": "failed",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "template",
+    "task": "plan",
+    "output": "{\"activated\":true,\"step\":\"STEP\",\"depth\":\"DEPTH\",\"query\":\"QUERY\"}"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "template",
+    "task": "search",
+    "output": "{\n  \"queries\":[\"QUERY\"],\n  \"depth\":[\"DEPTH\"],\n  \"sessionId\":[\"SESSION\"]\n}"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "template",
+    "task": "observe",
+    "output": "[no standalone JSON object]"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "template",
+    "task": "limited",
+    "output": "{\n  \"status\": \"OK\",\n  \"matches\": \"MATCHES\"\n}"
+  },
+  {
+    "model": "SmolLM2-360M-Instruct",
+    "arm": "template",
+    "task": "failed",
+    "output": "{\n  \"status\": \"OK\",\n  \"matches\": \"MATCHES\"\n}"
+  }
+]
