@@ -3,14 +3,24 @@
  * round-robin multi-query merging, per-query status distinction, and zero star-count cutoffs.
  */
 
-import { mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
+import { MAX_DEMOTED_LISTED, mergeResultsWithStats, type Candidate, type MergeStats, type RankedCandidate } from '../domain/candidate.ts';
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
+import {
+  classifyRateLimitReason,
+  createContinuationCheckpoint,
+  mergeRateLimitInterruptions,
+  type ContinuationCheckpoint,
+  type PendingRelaxedRetry,
+  type RateLimitEvent,
+} from '../domain/continuation.ts';
 import type { SourceStatus } from '../domain/evidence.ts';
 import { validateSearchQuery } from '../domain/privacy.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
+import { emitDeepQuotaPreflight } from './quota-preflight.ts';
 import {
   SourceNetworkError,
   SourceRateLimitedError,
+  type GitHubQuotaSnapshot,
   type RepositorySource,
 } from './ports/repository-source.ts';
 
@@ -22,16 +32,22 @@ const MAX_RELAXED_QUERIES = 3;
 const RELAXED_FETCH = 20;
 const FILLER_WORDS = new Set(['a', 'an', 'and', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
 
+/** Non-filler words of a query, repeated words collapsed case-insensitively, in first-seen order. */
+function contentWords(query: string): string[] {
+  return dedupeTerms(query.trim().split(/\s+/).filter((w) => !FILLER_WORDS.has(w.toLowerCase())));
+}
+
 /**
  * GitHub repository search requires every word to match, so a natural 5-word query is
  * usually empty. Returns a shorter variant, or null when shortening would not be a
- * faithful broadening (already short, quoted, qualified, or boolean).
+ * faithful broadening (already short, quoted, qualified, boolean, or under two distinct non-filler words).
  */
 export function relaxQuery(query: string): string | null {
   if (/[":()]/.test(query)) return null;
   const words = query.trim().split(/\s+/);
   if (words.length <= RELAXED_WORDS || words.some((w) => /^(AND|OR|NOT)$/.test(w) || w.startsWith('-'))) return null;
-  return words.slice(0, RELAXED_WORDS).join(' ');
+  const kept = contentWords(query).slice(0, RELAXED_WORDS);
+  return kept.length < 2 ? null : kept.join(' ');
 }
 
 function dedupeTerms(terms: string[]): string[] {
@@ -47,21 +63,12 @@ function dedupeTerms(terms: string[]): string[] {
 }
 
 /**
- * Extracts unique non-filler words dropped when `relaxQuery()` keeps only the first `RELAXED_WORDS` words.
+ * Extracts unique non-filler words dropped when `relaxQuery()` keeps only the first `RELAXED_WORDS` non-filler words.
  * Words already kept in the relaxed prefix are excluded; duplicates are collapsed case-insensitively
  * while preserving first-seen casing and order.
  */
 export function extractDroppedTerms(query: string): string[] {
-  const words = query.trim().split(/\s+/).filter(Boolean);
-  const seen = new Set(words.slice(0, RELAXED_WORDS).map((w) => w.toLowerCase()));
-  const result: string[] = [];
-  for (const word of words.slice(RELAXED_WORDS)) {
-    const key = word.toLowerCase();
-    if (FILLER_WORDS.has(key) || seen.has(key)) continue;
-    seen.add(key);
-    result.push(word);
-  }
-  return result;
+  return contentWords(query).slice(RELAXED_WORDS);
 }
 
 function isFailureOrCapStatus(status: SourceStatus | undefined): boolean {
@@ -122,19 +129,21 @@ export interface SearchReposResult {
   queryOutcomes: QueryOutcome[];
   gaps: string[];
   hostSearchSuggestions?: string[];
+  githubQuota?: GitHubQuotaSnapshot;
+  continuation?: ContinuationCheckpoint;
   budget: CallBudgetSnapshot;
 }
 
 export async function searchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean },
+  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean; sessionId?: string },
 ): Promise<SearchReposResult> {
   return deps.budget.withActiveSpan(() => runSearchRepos(deps, input));
 }
 
 async function runSearchRepos(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean },
+  input: { queries: string[]; perQuery?: number; relaxEmpty?: boolean; sessionId?: string },
 ): Promise<SearchReposResult> {
   const { source, budget } = deps;
   const scope = budget.beginCall();
@@ -154,6 +163,7 @@ async function runSearchRepos(
   if (input.queries.length > MAX_QUERIES) {
     scope.addGap(`Truncated query list from ${input.queries.length} to ${MAX_QUERIES}.`);
   }
+  const preflight = emitDeepQuotaPreflight(source, budget, scope, 'search');
 
   for (let i = 0; i < trimmedQueries.length; i += 1) {
     const rawQuery = trimmedQueries[i]!;
@@ -191,6 +201,7 @@ async function runSearchRepos(
   }
 
   const batches: Array<{ index: number; query: string; candidates: Awaited<ReturnType<RepositorySource['search']>> }> = [];
+  const primaryRateLimits: RateLimitEvent[] = [];
 
   await Promise.all(
     dispatchable.map(async ({ index, query }) => {
@@ -228,6 +239,10 @@ async function runSearchRepos(
           queryOutcomes[index] = {query, status: 'budget_capped', resultCount: 0, message: error.message};
         } else if (error instanceof SourceRateLimitedError) {
           const resetAtIso = error.resetAt?.toISOString();
+          primaryRateLimits.push({
+            reason: classifyRateLimitReason(error.message, error.kind),
+            ...(resetAtIso ? { resetAt: resetAtIso } : {}),
+          });
           queryOutcomes[index] = {
             query,
             status: 'rate_limited',
@@ -260,16 +275,64 @@ async function runSearchRepos(
     }),
   );
 
+  let hasSkippedRelaxedLimit = false;
+  const skippedBudgetRelaxedRetries: PendingRelaxedRetry[] = [];
+  const relaxedRateLimits: RateLimitEvent[] = [];
   if (input.relaxEmpty) {
     const tried = new Set(pending.map((p) => p.query.toLowerCase()));
     const retries: Array<{ index: number; query: string; droppedTerms: string[] }> = [];
+    let skippedByTime = 0;
+    let skippedByBudget = 0;
+    let skippedByCap = 0;
     for (const { index, query } of dispatchable) {
       // Only a completed search with zero hits qualifies; failed, limited, or partial searches never do.
       const shorter = queryOutcomes[index]?.status === 'empty' ? relaxQuery(query) : null;
       if (!shorter || !validateSearchQuery(shorter).allowed || tried.has(shorter.toLowerCase())) continue;
-      if (retries.length >= Math.min(MAX_RELAXED_QUERIES, budget.remainingRequests()) || budget.isTimeExceeded(scope)) break;
+      if (budget.isTimeExceeded(scope)) {
+        skippedByTime += 1;
+        skippedBudgetRelaxedRetries.push({
+          originalQuery: query,
+          query: shorter,
+          droppedTerms: extractDroppedTerms(query),
+        });
+        tried.add(shorter.toLowerCase());
+        continue;
+      }
+      if (retries.length >= budget.remainingRequests()) {
+        if (retries.length >= MAX_RELAXED_QUERIES) {
+          skippedByCap += 1;
+        } else {
+          skippedByBudget += 1;
+          skippedBudgetRelaxedRetries.push({
+            originalQuery: query,
+            query: shorter,
+            droppedTerms: extractDroppedTerms(query),
+          });
+          budget.canMakeRequest(retries.length + 1, scope);
+        }
+        tried.add(shorter.toLowerCase());
+        continue;
+      }
+      if (retries.length >= MAX_RELAXED_QUERIES) {
+        skippedByCap += 1;
+        tried.add(shorter.toLowerCase());
+        continue;
+      }
       tried.add(shorter.toLowerCase());
       retries.push({ index, query: shorter, droppedTerms: extractDroppedTerms(query) });
+    }
+    const skippedTotal = skippedByTime + skippedByBudget + skippedByCap;
+    if (skippedTotal > 0) {
+      const reasons: string[] = [];
+      if (skippedByBudget > 0) reasons.push('request budget exhausted');
+      if (skippedByTime > 0) reasons.push('active time budget reached');
+      if (skippedByCap > 0) reasons.push(`per-call retry cap of ${MAX_RELAXED_QUERIES} reached`);
+      scope.addGap(
+        `Skipped ${skippedTotal} eligible zero-hit broader retry(ies) without attempting them (${reasons.join('; ')}); unattempted retries are not evidence of zero results.`,
+      );
+    }
+    if (skippedByBudget > 0 || skippedByTime > 0) {
+      hasSkippedRelaxedLimit = true;
     }
     await Promise.all(
       retries.map(async ({ index, query, droppedTerms }) => {
@@ -286,7 +349,14 @@ async function runSearchRepos(
           status = partial ? 'partial' : found.length ? 'ok' : 'empty';
         } catch (error) {
           if (error instanceof RequestBudgetError) status = 'budget_capped';
-          else if (error instanceof SourceRateLimitedError) status = 'rate_limited';
+          else if (error instanceof SourceRateLimitedError) {
+            status = 'rate_limited';
+            const resetAtIso = error.resetAt?.toISOString();
+            relaxedRateLimits.push({
+              reason: classifyRateLimitReason(error.message, error.kind),
+              ...(resetAtIso ? { resetAt: resetAtIso } : {}),
+            });
+          }
         } finally {
           clearTimeout(timer);
         }
@@ -307,7 +377,7 @@ async function runSearchRepos(
     );
     if (retries.length) {
       scope.addGap(
-        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms; unmatchedTerms only checks case-insensitive substring mentions in name, description, and topics across each retry's per-query results before the final candidate cap (a missing mention does not prove a repo lacks the capability, and a present mention does not prove it supports it). Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and inspect repo docs/code for every dropped requirement before recommending a candidate.`,
+        `Retried ${retries.length} zero-hit query(ies) once with only the first ${RELAXED_WORDS} non-filler words. Those candidates were only sorted by, NOT required to match, queryOutcomes[].relaxed.droppedTerms; unmatchedTerms only checks case-insensitive substring mentions in name, description, and topics across each retry's per-query results before the final candidate cap (a missing mention does not prove a repo lacks the capability, and a present mention does not prove it supports it). Better: search again yourself with 2-3 words naming the core function plus the most distinguishing requirement, and inspect repo docs/code for every dropped requirement before recommending a candidate.`,
       );
       const unfinished = retries.filter(({ index }) => !['ok', 'empty'].includes(queryOutcomes[index]!.relaxed!.status)).length;
       if (unfinished) scope.addGap(`${unfinished} broader retry(ies) did not complete; that is a failed lookup, not evidence of zero results.`);
@@ -324,11 +394,11 @@ async function runSearchRepos(
 
   if (stats.droppedCount > 0) {
     scope.addGap(
-      `Candidate cap applied: returned ${stats.returnedCount}/${stats.totalUniqueFound} unique candidates (${stats.droppedCount} dropped; ${stats.queriesRepresented}/${stats.queriesWithResults} non-empty queries represented via round-robin${stats.emptyShellsDemoted > 0 ? `; ${stats.emptyShellsDemoted} empty-shell repos demoted` : ''}).`,
+      `Candidate cap applied: returned ${stats.returnedCount}/${stats.totalUniqueFound} unique candidates (${stats.droppedCount} dropped; ${stats.queriesRepresented}/${stats.queriesWithResults} non-empty queries represented via round-robin${stats.demotedCount > 0 ? `; ${stats.demotedCount} demoted, see demotedFor and candidateStats.demotedNotReturned (lists at most ${MAX_DEMOTED_LISTED})` : ''}).`,
     );
-  } else if (stats.emptyShellsDemoted > 0) {
+  } else if (stats.demotedCount > 0) {
     scope.addGap(
-      `Demoted ${stats.emptyShellsDemoted} empty-shell repo(s) (0 stars, no description, no topics) below substantive candidates.`,
+      `Sorted ${stats.demotedCount} candidate(s) last because of metadata clues listed in demotedFor (never star count alone). Inspect one anyway if it fits.`,
     );
   }
 
@@ -355,9 +425,62 @@ async function runSearchRepos(
       : 'Search results are metadata summaries only (`search_summary`). Inspect top candidates with ariq_inspect_repo (summary/tree/license first) then ariq_read_file.'
     : undefined;
   const emitHostSuggestions = budget.shouldEmitHint('hostSearchSuggestions');
-  const hasFailureOrCap = completedOutcomes.some(
-    (q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status),
+  const hasFailureOrCap =
+    hasSkippedRelaxedLimit ||
+    completedOutcomes.some((q) => isFailureOrCapStatus(q.status) || isFailureOrCapStatus(q.relaxed?.status));
+  const pendingOriginalQueries = dedupeTerms(
+    completedOutcomes
+      .filter((q) => q.status === 'rate_limited' || q.status === 'budget_capped')
+      .map((q) => q.query),
   );
+  const pendingOriginalKeys = new Set(pendingOriginalQueries.map((q) => q.toLowerCase()));
+  const interruptedAttemptedRelaxedRetries: PendingRelaxedRetry[] = completedOutcomes.flatMap((q) =>
+    q.relaxed?.status === 'rate_limited' || q.relaxed?.status === 'budget_capped'
+      ? [{ originalQuery: q.query, query: q.relaxed.query, droppedTerms: q.relaxed.droppedTerms }]
+      : [],
+  );
+  const seenRelaxedKeys = new Set<string>();
+  const pendingRelaxedRetries: PendingRelaxedRetry[] = [];
+  for (const r of [...interruptedAttemptedRelaxedRetries, ...skippedBudgetRelaxedRetries]) {
+    const key = r.query.toLowerCase();
+    if (pendingOriginalKeys.has(key) || seenRelaxedKeys.has(key)) continue;
+    seenRelaxedKeys.add(key);
+    pendingRelaxedRetries.push(r);
+  }
+  const remainingQueries = dedupeTerms([
+    ...pendingOriginalQueries,
+    ...pendingRelaxedRetries.map((r) => r.query),
+  ]);
+  const completedQueries = completedOutcomes
+    .filter((q) => q.status === 'ok' || q.status === 'empty' || q.status === 'partial')
+    .map((q) => q.query);
+  const allRateLimits = [...primaryRateLimits, ...relaxedRateLimits];
+  const anyRateLimited = allRateLimits.length > 0;
+  const mergedRateLimit = anyRateLimited ? mergeRateLimitInterruptions(allRateLimits) : null;
+  const effectiveRelaxEmpty =
+    pendingOriginalQueries.length > 0
+      ? input.relaxEmpty
+      : pendingRelaxedRetries.length > 0
+        ? false
+        : input.relaxEmpty;
+  const quotaSnapshot = preflight.warned || anyRateLimited ? source.getQuotaSnapshot?.() : undefined;
+  const continuation = remainingQueries.length > 0
+    ? createContinuationCheckpoint({
+        reason: mergedRateLimit ? mergedRateLimit.reason : 'ariq_session_budget',
+        ...(mergedRateLimit?.retryAfter ? { retryAfter: mergedRateLimit.retryAfter } : {}),
+        sessionId: input.sessionId,
+        depth: budget.depth,
+        ...(completedQueries.length > 0 ? { completed: { queries: completedQueries } } : {}),
+        remaining: {
+          tool: 'ariq_search_repos',
+          queries: remainingQueries,
+          ...(pendingOriginalQueries.length > 0 ? { pendingOriginalQueries } : {}),
+          ...(pendingRelaxedRetries.length > 0 ? { pendingRelaxedRetries } : {}),
+          ...(effectiveRelaxEmpty !== undefined ? { relaxEmpty: effectiveRelaxEmpty } : {}),
+          ...(input.perQuery !== undefined ? { perQuery } : {}),
+        },
+      })
+    : undefined;
 
   return {
     depth: budget.depth,
@@ -368,6 +491,8 @@ async function runSearchRepos(
     candidateStats: stats,
     queryOutcomes: completedOutcomes,
     gaps: scope.gaps,
+    ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
+    ...(continuation ? { continuation } : {}),
     ...(emitHostSuggestions
       ? {
           hostSearchSuggestions: [

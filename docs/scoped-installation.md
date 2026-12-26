@@ -71,6 +71,8 @@ Read `stages` first. Each stage is proven separately and never inferred from an 
 4. **`toolsAvailable`:** `verified` when `tools/list` exposes all 7 default `ariq_*` tools and an offline `ariq_explore` plan smoke call succeeds with zero network requests.
 5. **`hostConversationVerified`:** Always `not_tested` by `doctor`. Confirming real model behavior requires an actual chat session (one explicit `/ariq` or `$ariq` invocation and one ordinary casual prompt confirming zero `ariq_*` calls).
 
+`doctor` also reports `githubAuth` — a read-only, zero-secret summary matching `src/infrastructure/github/token.ts` precedence (reporting `mode`, `anonymous`, `forcedAnonymousBy`, `credentialSource`, `ghFallbackDisabled`, `tokenFilePresent`, and `shadowedCredentialSources` when `ARIQ_ANONYMOUS=1` overrides configured tokens). It never reads symlinked token files, never executes `gh auth token`, and never outputs token values or absolute home paths.
+
 Optional effective-registry check (pass an **owner-trusted** absolute CLI path):
 
 ```bash

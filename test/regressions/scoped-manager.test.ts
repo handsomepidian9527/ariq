@@ -25,7 +25,7 @@ describe('explicit scoped lifecycle',()=>{
   const o=opts();const cfg=path.join(o.root,'.codex','config.toml');fs.mkdirSync(path.dirname(cfg));const bytes='# retain comment\nmodel = "nothing"\n[mcp_servers.other]\ncommand = "unaffected"\n';
   fs.writeFileSync(cfg,bytes,{mode:0o640});
   const d=await manage({...o,action:'install'});expect(d.ok).toBe(true);expect(d.smoke.tools).toContain('ariq_read_file');expect(d.smoke.networkRequestsBySmoke).toBe(0);expect(d.hostConversationVerified).toBe('not_tested');
-  await manage({...o,action:'update'});await manage({...o,action:'uninstall'});expect(fs.readFileSync(cfg,'utf8')).toBe(bytes);expect(fs.statSync(cfg).mode&0o777).toBe(0o640);
+  await manage({...o,action:'update'});await manage({...o,action:'uninstall'});expect(fs.readFileSync(cfg,'utf8')).toBe(bytes);if(process.platform!=='win32')expect(fs.statSync(cfg).mode&0o777).toBe(0o640);
  });
  it('removes only empty dirs it created, preserving pre-existing empty dirs and foreign additions',async()=>{
   const o=opts(),keep=path.join(o.root,'.agents');fs.mkdirSync(keep);
@@ -79,7 +79,7 @@ describe('explicit scoped lifecycle',()=>{
   await manage({...o,action:'uninstall'});
   const after=fs.readFileSync(cfg,'utf8');
   expect(JSON.parse(after)).toEqual(JSON.parse(before));if(before.includes('accountId'))expect(after).toContain('9007199254740993');
-  expect(fs.statSync(cfg).mode&0o777).toBe(0o644);expect(fs.readdirSync(o.root)).toEqual(['.mcp.json']);
+  if(process.platform!=='win32')expect(fs.statSync(cfg).mode&0o777).toBe(0o644);expect(fs.readdirSync(o.root)).toEqual(['.mcp.json']);
  });
  it('updates and uninstalls after the user adds another Claude server, keeping that server',async()=>{
   const o=opts('claude');const cfg=path.join(o.root,'.mcp.json');await manage({...o,action:'install'});
@@ -279,7 +279,7 @@ describe('explicit scoped lifecycle',()=>{
   await manage({action:'uninstall',host:'antigravity',scope:'user',root});
   const finalCfg=JSON.parse(fs.readFileSync(cfgPath,'utf8'));
   expect(finalCfg).toEqual({customFlag:true,mcpServers:{other:{command:'echo',args:['hi']},later:{command:'cat',args:[]}}});
-  expect(fs.statSync(cfgPath).mode&0o777).toBe(0o640);
+  if(process.platform!=='win32')expect(fs.statSync(cfgPath).mode&0o777).toBe(0o640);
  });
  it('refuses unmanaged or modified Antigravity ariq entry, symlinked config dirs, and rolls back cleanly',async()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-guard-'));roots.push(root);
@@ -342,7 +342,7 @@ describe('explicit scoped lifecycle',()=>{
   expect(afterUninstall).toContain('9007199254740995');
   expect(afterUninstall).not.toContain('"ariq"');
   expect(JSON.parse(afterUninstall).mcpServers.other.command).toBe('foo');
-  expect(fs.statSync(cfgPath).mode&0o777).toBe(0o640);
+  if(process.platform!=='win32')expect(fs.statSync(cfgPath).mode&0o777).toBe(0o640);
  });
  it('P1-1: preserves accountId when mcpServers did not exist initially and removes added mcpServers on uninstall',async()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'ariq-agy-nomcp-'));roots.push(root);
@@ -433,5 +433,11 @@ describe('explicit scoped lifecycle',()=>{
   expect(parseAgyMcpListMatch(header+'ariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\nariq  stdio\n',entry)).toBe(false);
   expect(parseAgyMcpListMatch(header+'ariq-other  stdio  disabled\nariq  stdio  enabled  /usr/bin/node /tmp/ariq/server.mjs\n',entry)).toBe(true);
   expect(parseAgyMcpListMatch('No MCP servers configured.\n',entry)).toBe(false);
+ });
+ it('exports editMcpJsonConfig and keeps editAntigravityJsonConfig as an identical alias',async()=>{
+  // @ts-expect-error built bundle without .d.ts
+  const parsers=await import('../../dist/config-parsers.mjs');
+  expect(typeof parsers.editMcpJsonConfig).toBe('function');
+  expect(parsers.editAntigravityJsonConfig).toBe(parsers.editMcpJsonConfig);
  });
 });

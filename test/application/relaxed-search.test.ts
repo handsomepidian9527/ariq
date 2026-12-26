@@ -55,7 +55,7 @@ function arrange(limitFrom = Infinity) {
       const words = q.split(/\s+/).filter((w) => !w.includes(':'));
       const items = repos
         .filter((r) => words.every((w) => r.description.includes(w)))
-        .map((r) => ({ ...r, html_url: `https://github.com/${r.full_name}`, stargazers_count: 1, created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] }));
+        .map((r) => ({ ...r, html_url: `https://github.com/${r.full_name}`, stargazers_count: 1, private: false, visibility: 'public', created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] }));
       return Response.json({ incomplete_results: false, items });
     },
   });
@@ -70,6 +70,29 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     for (const q of ['recipe manager', 'one two three', '"exact phrase here now"', 'topic:cli log mask tool', 'a OR b c d', 'csv stream parser -java']) {
       expect(relaxQuery(q)).toBeNull();
     }
+  });
+
+  it('skips filler words when shortening, and never shortens to a single word', () => {
+    const query = 'a tool for reading manga offline on ipad';
+    expect(relaxQuery(query)).toBe('tool reading manga');
+    expect(extractDroppedTerms(query)).toEqual(['offline', 'ipad']);
+    expect(relaxQuery('The best way to backup postgres')).toBe('best way backup');
+    expect(relaxQuery('a tool for the')).toBeNull();
+  });
+
+  it('counts a repeated word once when shortening, whatever its case', () => {
+    const query = 'manga reader for Manga offline ipad';
+    expect(relaxQuery(query)).toBe('manga reader offline');
+    expect(extractDroppedTerms(query)).toEqual(['ipad']);
+    expect(relaxQuery('the tool and the Tool')).toBeNull();
+  });
+
+  it('spends no request on a retry that would search for one repeated word', async () => {
+    const { source, requests } = arrange();
+    const v = await searchRepos({ source, budget: standard() }, { queries: ['the tool and the Tool'], relaxEmpty: true });
+    expect(v.queryOutcomes[0]!.status).toBe('empty');
+    expect(v.queryOutcomes[0]!.relaxed).toBeUndefined();
+    expect(requests).toHaveLength(1);
   });
 
   it('recovers leads, keeps the original query empty, and discloses the broader query', async () => {
@@ -132,7 +155,7 @@ describe('bounded relaxation of zero-hit repository queries', () => {
       version: 'fixture',
       fetch: async (url) => {
         urls.push(new URL(String(url)));
-        const items = urls.length === 1 ? [] : names.map((full_name, i) => ({ full_name, description: text[i], html_url: `https://github.com/${full_name}`, stargazers_count: 9 - i, created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] }));
+        const items = urls.length === 1 ? [] : names.map((full_name, i) => ({ full_name, description: text[i], html_url: `https://github.com/${full_name}`, stargazers_count: 9 - i, private: false, visibility: 'public', created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] }));
         return Response.json({ incomplete_results: false, items });
       },
     });
@@ -146,7 +169,7 @@ describe('bounded relaxation of zero-hit repository queries', () => {
   it('keeps the page when one result has a legacy or unreadable owner name', async () => {
     const page = (names: string[]) => new GitHubRestSource({
       version: 'fixture',
-      fetch: async () => Response.json({ incomplete_results: false, items: names.map((full_name) => ({ full_name, description: 'git pre commit hook', html_url: `https://github.com/${full_name}`, stargazers_count: 1, created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] })) }),
+      fetch: async () => Response.json({ incomplete_results: false, items: names.map((full_name) => ({ full_name, description: 'git pre commit hook', html_url: `https://github.com/${full_name}`, stargazers_count: 1, private: false, visibility: 'public', created_at: '2020-01-01', pushed_at: '2020-01-02', topics: [] })) }),
     });
     const legacy = await searchRepos({ source: page(['good/one', 'bk201-/two']), budget: standard() }, { queries: ['git pre commit'] });
     expect(legacy.queryOutcomes[0]).toMatchObject({ status: 'ok', resultCount: 2 });
@@ -325,7 +348,7 @@ describe('bounded relaxation of zero-hit repository queries', () => {
       version: 'fixture',
       fetch: async (url) => {
         const q = new URL(String(url)).searchParams.get('q')!;
-        if (q === 'epsilon zeta eta') {
+        if (q === 'epsilon zeta eta is:public') {
           return Response.json({ message: 'API rate limit exceeded' }, { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
         }
         return Response.json({ incomplete_results: false, items: [] });
@@ -406,5 +429,45 @@ describe('bounded relaxation of zero-hit repository queries', () => {
     });
     expect(v.queryOutcomes[0]!.relaxed!.unmatchedTermsBasis).toBeUndefined();
     expect(v.budget.sessionGaps).toBeUndefined();
+  });
+
+  it('records a gap and sessionGaps when request budget skips an eligible relaxed retry', async () => {
+    const { source, requests } = arrange();
+    const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxRequests: 1 });
+    const v = await searchRepos({ source, budget }, { queries: [LONG], relaxEmpty: true });
+    expect(requests).toHaveLength(1);
+    expect(v.queryOutcomes[0]!.relaxed).toBeUndefined();
+    expect(v.gaps.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.gaps.join(' ')).toContain('request budget exhausted');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('request budget exhausted');
+  });
+
+  it('records a gap and sessionGaps when active time budget skips an eligible relaxed retry', async () => {
+    let now = 1_000_000;
+    const budget = new BudgetTracker('standard', { ...DEPTH_PRESETS.standard, maxDurationMs: 1_000 }, () => now);
+    const source = makeStubSource(async (_q, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      now += 1_500;
+      return [];
+    });
+    const v = await searchRepos({ source, budget }, { queries: [LONG], relaxEmpty: true });
+    expect(v.queryOutcomes[0]!.relaxed).toBeUndefined();
+    expect(v.gaps.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.gaps.join(' ')).toContain('active time budget reached');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.budget.sessionGaps?.join(' ')).toContain('active time budget reached');
+  });
+
+  it('records a gap with deduplicated count when per-call retry cap skips eligible relaxed retries', async () => {
+    const source = makeStubSource(async (_q, _perQuery, opts) => {
+      opts?.onHttpRequest?.();
+      return [];
+    });
+    // 5 empty relaxable queries where two share prefix "aa bb cc" -> 4 unique retries -> 1 skipped by cap of 3
+    const queries = ['aa bb cc dd', 'aa bb cc ee', 'ff gg hh ii', 'jj kk ll mm', 'nn oo pp qq'];
+    const v = await searchRepos({ source, budget: standard() }, { queries, relaxEmpty: true });
+    expect(v.gaps.join(' ')).toContain('Skipped 1 eligible zero-hit broader retry(ies)');
+    expect(v.gaps.join(' ')).toContain('per-call retry cap of 3 reached');
   });
 });

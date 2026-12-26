@@ -5,6 +5,7 @@
  */
 
 import type { BudgetTracker, CallBudgetSnapshot } from '../domain/budget.ts';
+import { classifyRateLimitReason, createContinuationCheckpoint, type ContinuationCheckpoint } from '../domain/continuation.ts';
 import {
   buildPermalink,
   classifyFileEvidenceType,
@@ -15,7 +16,8 @@ import {
 import { parseRepoName, sanitizeGitRef, sanitizeRepoPath } from '../domain/repo-name.ts';
 import { wrapUntrustedContent, type InjectionSignal } from '../domain/untrusted.ts';
 import { RequestBudgetError, runMetered } from './metered.ts';
-import { SourceRateLimitedError, type RepositorySource } from './ports/repository-source.ts';
+import { emitDeepQuotaPreflight } from './quota-preflight.ts';
+import { SourceRateLimitedError, type GitHubQuotaSnapshot, type RepositorySource } from './ports/repository-source.ts';
 
 export interface ReadFileResult {
   status: SourceStatus;
@@ -36,6 +38,8 @@ export interface ReadFileResult {
   hasSuspiciousInstructions?: boolean;
   injectionSignals?: InjectionSignal[];
   secretsRedacted?: boolean;
+  githubQuota?: GitHubQuotaSnapshot;
+  continuation?: ContinuationCheckpoint;
   gaps: string[];
   callExceededReasons?: string[];
   budget: CallBudgetSnapshot;
@@ -77,14 +81,14 @@ export function projectReadReceipt(full: ReadFileResult) {
 
 export async function readFile(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { repo: string; path: string; ref?: string; startLine?: number; endLine?: number; maxLines?: number },
+  input: { repo: string; path: string; ref?: string; startLine?: number; endLine?: number; maxLines?: number; sessionId?: string },
 ): Promise<ReadFileResult> {
   return deps.budget.withActiveSpan(() => runReadFile(deps, input));
 }
 
 async function runReadFile(
   deps: { source: RepositorySource; budget: BudgetTracker },
-  input: { repo: string; path: string; ref?: string; startLine?: number; endLine?: number; maxLines?: number },
+  input: { repo: string; path: string; ref?: string; startLine?: number; endLine?: number; maxLines?: number; sessionId?: string },
 ): Promise<ReadFileResult> {
   const { source, budget } = deps;
   const scope = budget.beginCall();
@@ -110,7 +114,19 @@ async function runReadFile(
     };
   }
 
+  const rangeArgs = {
+    ...(input.startLine !== undefined ? { startLine: input.startLine } : {}),
+    ...(input.endLine !== undefined ? { endLine: input.endLine } : {}),
+    ...(input.maxLines !== undefined ? { maxLines: input.maxLines } : {}),
+  };
+
   if (!budget.canReadFile(scope) || !budget.canMakeRequest(1, scope)) {
+    const continuation = createContinuationCheckpoint({
+      reason: 'ariq_session_budget',
+      sessionId: input.sessionId,
+      depth: budget.depth,
+      remaining: { tool: 'ariq_read_file', repo, path: repoPath, ref: requestedRef, ...rangeArgs },
+    });
     return {
       status: 'budget_capped',
       repo,
@@ -119,23 +135,36 @@ async function runReadFile(
       permalink: null,
       evidenceType: 'unknown',
       content: null,
+      continuation,
       gaps: scope.gaps,
       callExceededReasons: scope.exceededReasons,
       budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
     };
   }
 
+  const preflight = emitDeepQuotaPreflight(source, budget, scope, 'repo');
+  const quotaFor = (force = false) => (preflight.warned || force) ? source.getQuotaSnapshot?.() : undefined;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(200, budget.remainingDurationMs()));
+  let resolvedSha: string | null = /^[0-9a-f]{40}$/i.test(requestedRef) ? requestedRef : null;
   try {
     let ref = requestedRef;
-    if (!/^[0-9a-f]{40}$/i.test(requestedRef)) {
+    if (!resolvedSha) {
       ref = await runMetered(budget, scope, controller.signal, (opts) =>
         source.resolveCommitSha(repo, requestedRef, opts),
       );
+      resolvedSha = ref;
     }
 
     if (!budget.canMakeRequest(1, scope)) {
+      const quotaSnapshot = quotaFor();
+      const continuation = createContinuationCheckpoint({
+        reason: 'ariq_session_budget',
+        sessionId: input.sessionId,
+        depth: budget.depth,
+        completed: { repo, pinnedCommitSha: ref },
+        remaining: { tool: 'ariq_read_file', repo, path: repoPath, ref, ...rangeArgs },
+      });
       return {
         status: 'budget_capped',
         repo,
@@ -144,6 +173,8 @@ async function runReadFile(
         permalink: null,
         evidenceType: 'unknown',
         content: null,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
+        continuation,
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
@@ -156,6 +187,7 @@ async function runReadFile(
     );
 
     if (fileRes.kind === 'missing') {
+      const quotaSnapshot = quotaFor();
       return {
         status: 'empty',
         repo,
@@ -165,6 +197,7 @@ async function runReadFile(
         evidenceType: 'unknown',
         note: 'File not found at this commit.',
         content: null,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
@@ -172,6 +205,7 @@ async function runReadFile(
     }
 
     if (fileRes.kind === 'directory') {
+      const quotaSnapshot = quotaFor();
       return {
         status: 'ok',
         repo,
@@ -182,6 +216,7 @@ async function runReadFile(
         note: 'Path is a directory; entries returned.',
         content: null,
         directoryEntries: fileRes.entries,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope),
@@ -190,6 +225,7 @@ async function runReadFile(
 
     if (fileRes.kind === 'binary') {
       scope.addGap(`Skipped binary/oversized file ${repo}@${ref}:${repoPath} (${fileRes.reason}).`);
+      const quotaSnapshot = quotaFor();
       return {
         status: 'budget_capped',
         repo,
@@ -200,6 +236,7 @@ async function runReadFile(
         note: fileRes.reason,
         content: null,
         sizeBytes: fileRes.sizeBytes,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
@@ -216,6 +253,7 @@ async function runReadFile(
         : '';
       const reason = `${sliced.reason}${truncNote}`;
       scope.addGap(`${repo}@${ref}:${repoPath}: ${reason}`);
+      const quotaSnapshot = quotaFor();
       return {
         status: 'out_of_range',
         repo,
@@ -229,6 +267,7 @@ async function runReadFile(
         sizeBytes: fileRes.sizeBytes,
         truncated: fileRes.truncated,
         outOfRange: true,
+        ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
         gaps: scope.gaps,
         callExceededReasons: scope.exceededReasons,
         budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
@@ -279,6 +318,7 @@ async function runReadFile(
     }
     const note = noteParts.length > 0 ? noteParts.join(' ') : undefined;
 
+    const quotaSnapshot = quotaFor();
     return {
       status: 'ok',
       repo,
@@ -300,6 +340,7 @@ async function runReadFile(
       hasSuspiciousInstructions: wrapped.hasSuspiciousInstructions,
       injectionSignals: wrapped.injectionSignals,
       secretsRedacted: wrapped.secretsRedacted,
+      ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
       gaps: scope.gaps,
       callExceededReasons: scope.exceededReasons,
       budget: budget.snapshotForCall(scope),
@@ -307,6 +348,23 @@ async function runReadFile(
   } catch (error) {
     const status: SourceStatus = error instanceof RequestBudgetError ? 'budget_capped' : error instanceof SourceRateLimitedError ? 'rate_limited' : 'failed';
     scope.addGap(`Failed to read ${repo}:${repoPath}: ${error instanceof Error ? error.message : 'error'}`);
+    const quotaSnapshot = quotaFor(status === 'rate_limited');
+    const continuation = status === 'rate_limited' || status === 'budget_capped'
+      ? createContinuationCheckpoint({
+          reason:
+            status === 'rate_limited'
+              ? classifyRateLimitReason(
+                  error instanceof Error ? error.message : undefined,
+                  error instanceof SourceRateLimitedError ? error.kind : undefined,
+                )
+              : 'ariq_session_budget',
+          ...(error instanceof SourceRateLimitedError && error.resetAt ? { retryAfter: error.resetAt.toISOString() } : {}),
+          sessionId: input.sessionId,
+          depth: budget.depth,
+          ...(resolvedSha ? { completed: { repo, pinnedCommitSha: resolvedSha } } : {}),
+          remaining: { tool: 'ariq_read_file', repo, path: repoPath, ref: resolvedSha ?? requestedRef, ...rangeArgs },
+        })
+      : undefined;
     return {
       status,
       repo,
@@ -315,6 +373,8 @@ async function runReadFile(
       permalink: null,
       evidenceType: 'unknown',
       content: null,
+      ...(quotaSnapshot ? { githubQuota: quotaSnapshot } : {}),
+      ...(continuation ? { continuation } : {}),
       gaps: scope.gaps,
       callExceededReasons: scope.exceededReasons,
       budget: budget.snapshotForCall(scope, { includeSessionGaps: true }),
