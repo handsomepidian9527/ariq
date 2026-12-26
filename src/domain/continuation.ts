@@ -4,6 +4,7 @@
  * resume remaining lookups without repeating completed work or writing state to disk.
  */
 
+import type { DiversifyBy } from './candidate.ts';
 import type { ResearchDepth } from './depth.ts';
 
 export type InterruptionReason =
@@ -56,6 +57,7 @@ export interface ContinuationCheckpoint {
     pendingRelaxedRetries?: PendingRelaxedRetry[];
     relaxEmpty?: boolean;
     perQuery?: number;
+    diversifyBy?: DiversifyBy;
     repo?: string;
     ref?: string;
     readmeMode?: 'none' | 'excerpt' | 'full';
