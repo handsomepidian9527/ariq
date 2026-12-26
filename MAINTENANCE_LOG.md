@@ -4,6 +4,39 @@
 
 ---
 
+## [2026-12-26] 外部貢獻 PR #35–#40 審查、安全驗證、合併與維護修正（已完成且驗證；維持 0.2.0-alpha.5，不發布）
+
+### 摘要
+於獨立 clone 完整審查外部貢獻者 `Polalalabear` 提交之六項 PR（`#35`–`#40`），完成逐一隔離驗證、六 PR 整合驗證、六項反向變異驗證與遠端 GitHub Actions CI（Ubuntu Node 20/22/24＋Windows Node 22）全綠核准後，依序以鎖定 HEAD SHA 之 merge commit 合併至 `main`（`b23c0e0` → `600233e`），完整保留原作者所有提交與署名。合併前已將 `#36`–`#40` 內文之自動關閉關鍵字 `Closes` 改為 `Refs`，避免誤關尚未完整驗收之研究／原型 Issue。隨後透過維護分支補齊 PR `#35` Cubic P2 文件釐清與 `verify-windows` 五項新增跨平台測試。**版號維持 `0.2.0-alpha.5`，未建立 Tag、未發布 Release 或 npm。**
+
+### 新增與變更
+- **依序合併之 PR 與 Merge Commit（皆保留 `Polalalabear` 原始 commit）：**
+  - PR `#35`（`docs/windows-host-verification`，HEAD `db97dd67d5fb42669812bda7cc1e83074fcd8339`）：`a5900a748c3c834975f1e2facf128b7b6869efca`（`Refs #10`）
+  - PR `#36`（`feat/search-diversification`，HEAD `5be8b81184ba7954ad7b4c12ead1175289b3225a`）：`145364c1dbcee936c84484c5e276d15376985847`（內文 `Closes #4` → `Refs #4`）
+  - PR `#37`（`eval/interview-impact`，HEAD `39375d4f083866efe1b2538f66188397349e6f76`）：`7b92576b8f2b135f74f1786d62d31d33e2a9936b`（內文 `Closes #2` → `Refs #2`）
+  - PR `#38`（`feat/pypi-project-source`，HEAD `4f431bc5457aa9bf6596c1d90e37c8abc9dba344`）：`90e7768c279f82997c22c8353c549a6581f6e0ab`（內文 `Closes #8` → `Refs #8`）
+  - PR `#39`（`eval/developer-study`，HEAD `3ea25798cf610da5626c1735c002e259cc00eb91`）：`afc85717044a45b97172f549abdb7f40cac2dfea`（內文 `Closes #9` → `Refs #9`）
+  - PR `#40`（`eval/small-model-templates`，HEAD `f773aab0042108f1bffb1ab10de8195676ed6e99`）：`600233e78c7fd553edb1641997ec57bf4e302ed1`（內文 `Closes #3` → `Refs #3`）
+- **維護分支後補修正（未修改外部 fork）：**
+  - `docs/platform-compatibility.md`：修正 PR `#35` Cubic P2 意見，明確標示以暫存 home 作為 `cwd` 呼叫 `skills/list` 僅驗證 `scope: repo`，從獨立專案目錄驗證 `scope: user` 仍為 **Not tested**。
+  - `.github/workflows/ci.yml`：將五項新增測試檔（`test/evals/developer-report.test.ts`、`test/evals/interviews.test.ts`、`test/evals/small-models.test.ts`、`test/infrastructure/pypi-project-source.test.ts`、`test/regressions/issue-4-diversification.test.ts`）納入 `verify-windows` 工作。
+- **關聯 Issue 狀態：** 合併完成後核實 Issues `#1`、`#2`、`#3`、`#4`、`#5`、`#6`、`#7`、`#8`、`#9`、`#10`、`#14` 皆維持 `OPEN`，無誤關情事。
+- **未變更邊界：** `package.json`、`package-lock.json`、各 plugin manifest、`src/main.ts`、`RUNTIME_NOTICES.txt` 與 `dist/server.mjs` 未新增 `pypi.org` 或外部依賴；未新增 AI 共同作者署名。
+
+### 驗證結果（本機 macOS arm64 / Node `v26.14.0` 與 GitHub Actions 實際執行）
+- **基準 `main`（`b23c0e0`）：** 清除憑證環境變數後 `npm ci`（147 套件、`0 vulnerabilities`）、`npm run check`（`40/40` 檔、`507/507` 測試通過）、Skill 同步、`RUNTIME_NOTICES.txt` 比對、離線 demo、`npm pack --dry-run`（60 檔）與 `agy plugin validate --strict`（`findings: []`）皆通過。
+- **六 PR 逐一隔離驗證：** `#35`（`40/40`、`508/508`）、`#36`（`41/41`、`511/511`、`tools/list` 7 工具 `8,989` bytes）、`#37`（`41/41`、`512/512`、`findings: []`）、`#38`（`41/41`、`522/522`、`dist/server.mjs` 含 `pypi.org` 計數 `0` 且未打包）、`#39`（`41/41`、`515/515`、`--template 3` 輸出 54 筆、`--template 4` exit 1）、`#40`（`41/41`、`512/512`、無 Python／權重離線重算 5/5 通過）。
+- **整合分支與六項反向變異驗證：** 暫存整合分支（六 PR 無衝突合併）`npm run check` 達 **`45/45` 測試檔、`545/545` 測試通過**、`tools/list` `8,989` bytes、`npm pack --dry-run` 60 檔（`669.0 kB` / `3.5 MB`）、`npm audit --audit-level=high` `0 vulnerabilities`；六項針對性故障注入（`symlink_protected`、停用 `diversify`、跳過組 URL 重疊、`EMBEDDED_TOKEN` 移除、移除 `.multipleOf(3)`、繞過 `validateSearchQuery`）全數觸發對應測試失敗（exit 1）後還原。
+- **六 PR 遠端 GitHub Actions CI（核准最新 HEAD 執行）：** `#35`（`51958782661`）、`#36`（`51957248672`）、`#37`（`51957260604`）、`#38`（`51958410017`）、`#39`（`51958691683`）、`#40`（`51957636422`）共 24/24 jobs（`verify (20/22/24)`＋`verify-windows (22)`）皆 `completed / success`。
+- **維護分支本機驗證：** `npm run check`（`45/45` 檔、`545/545` 測試通過）、Skill 同步、`RUNTIME_NOTICES.txt` 比對、離線 demo、`npm audit --audit-level=high` `0 vulnerabilities`、`npm pack --dry-run`（60 檔）、`agy plugin validate --strict`（`findings: []`）與 `git diff --check` 皆通過。
+
+### 已知限制與未驗證缺口
+- **未驗證：** 本機為 macOS arm64，未實機重跑 Windows 路徑／junction／Codex CLI／Antigravity CLI 生命週期（僅依貢獻者報告與 GitHub Windows CI 涵蓋）；未實測真實 PyPI 線上查詢、真人開發者盲測研究（`#39`）、其他小模型或原生 function calling（`#40`）；未進行各 AI 宿主活體對話驗收（含 `#35` 所記 Codex `scope: user` 技能探索與 `#37` 提問提示詞）；`#38` 僅為原始碼原型，未接線至 MCP server。
+- **研究與效能聲明：** `#36` 多樣化與 `#37` URL 異動率皆不直接代表探索品質提升或端對端省 Token；`#40` 結果僅限兩款 SmolLM2 INT8 純文字介面，不可推論至其他模型或執行環境。
+- **版本狀態：** 維持 `0.2.0-alpha.5`，待後續發布評估與遠端 `main` CI 確認。
+
+---
+
 ## [2026-12-26] 外部貢獻 PR #16 與 #20 審核修正、致謝回覆與合併至 main（已完成且驗證；維持 0.2.0-alpha.5，不發布）
 
 ### 摘要
