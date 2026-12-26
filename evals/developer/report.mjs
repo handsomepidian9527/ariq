@@ -9,7 +9,8 @@ const tasks = ['fact', 'known', 'failed', 'limited', 'D16', 'D49'];
 const checks = ['taskFit', 'schema', 'urlSha', 'code', 'license', 'disclosure'];
 const outcomes = ['novel', 'decisionChanged', 'adopted', 'preferSkip'];
 const count = z.number().int().nonnegative();
-const repeats = count.min(3).max(100);
+const repeats = count.min(3).max(99).multipleOf(3);
+const repeatHint = 'Repeat count must be a multiple of 3 from 3 to 99.';
 class WorksheetError extends Error {}
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9.+_ -]{0,95}$/);
 // Allow a public vendor/name:tag, never an absolute path or traversal segment.
@@ -45,7 +46,7 @@ const study = z.strictObject({
 });
 
 export function template(n = 3) {
-  repeats.parse(n);
+  if (!repeats.safeParse(n).success) throw new WorksheetError(repeatHint);
   const runs = [];
   for (let repeat = 1; repeat <= n; repeat++) {
     for (const [index, task] of tasks.entries()) {
@@ -74,7 +75,10 @@ function tally(rows, section, keys) {
 export function report(input) {
   const parsed = study.safeParse(input);
   // Avoid echoing raw input, including arbitrary property names, on validation errors.
-  if (!parsed.success) throw new WorksheetError('Invalid worksheet at ' + (parsed.error.issues[0].path.join('.') || 'root'));
+  if (!parsed.success) {
+    const path = parsed.error.issues[0].path.join('.') || 'root';
+    throw new WorksheetError(path === 'repeats' ? repeatHint : 'Invalid worksheet at ' + path);
+  }
   const { runs, repeats: n, meter, cache } = parsed.data;
   if (new Set(runs.map(row => row.blindId)).size !== runs.length) throw new WorksheetError('Duplicate blind ID');
   if (meter === 'unavailable' && runs.some(row => row.usage)) throw new WorksheetError('Usage needs a host meter');
@@ -111,7 +115,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       : report(readWorksheet(arg));
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
-    console.error(error instanceof WorksheetError ? error.message : 'Expected --template [3..100] or a JSON worksheet file.');
+    console.error(error instanceof WorksheetError ? error.message : 'Expected --template [repeats] or a JSON worksheet file.');
     process.exitCode = 1;
   }
 }

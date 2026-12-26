@@ -31,17 +31,23 @@ node evals/developer/report.mjs ../study.json
   Use `unknown` when the host hides caching. Never assume a fresh chat clears a provider cache.
 - Run rows in order, one fresh session per row, with memory disabled and identical native
   tools, model, public data access and cache preparation. Each task rotates its starting
-  arm across repeats. Three repeats means 54 sessions. Use multiples of three for balance.
+  arm across repeats. Three repeats means 54 sessions. Both commands require a multiple
+  of 3 from 3 to 99 inclusive so each arm starts equally often.
   No past answer, repo checkout, scoring key or run order belongs in the model context.
   Stop at the first of 40 public read requests, 45 seconds of research or one final answer.
   Count retries and internal HTTP requests. Record `budgetKept: null` if unobservable and
   `false` for overruns. Keep failures in their original slots.
 
-| Arm | Setup | Prefix before task text |
-|---|---|---|
-| native | No ARIQ skill or server | None |
-| skill | Skill loaded manually, ARIQ MCP absent | `/ariq search standard ` |
-| skill+mcp | Same skill and host-native stdio registration | `/ariq search standard ` |
+| Arm | Setup | Codex CLI prefix | Claude Code and Antigravity prefix |
+|---|---|---|---|
+| native | No ARIQ skill, rules or server | None | None |
+| skill | Skill loaded manually, ARIQ MCP absent | `$ariq search standard` | `/ariq search standard` |
+| skill+mcp | Same skill and host-native stdio registration | `$ariq search standard` | `/ariq search standard` |
+
+Freeze the host-specific invocation in the study note before collection. Use that exact
+prefix for both skill arms on every task. In the native arm, start directly with the task
+text. Keep the host's ordinary tools available in all arms and let the host decide whether
+a lookup is needed. Never add an ARIQ instruction or fallback prompt to the native control.
 
 Check registration separately in an isolated preflight. Set `nativeMcpVerified` to true only
 if the third arm exposes all seven default ARIQ tools including `ariq_explore` through the host.
@@ -51,7 +57,7 @@ established. The script checks operator attestations, not the host itself.
 
 ## Fixed prompts and manual checks
 
-Use the prefix above, the prompt below and this exact suffix for every arm, separated by spaces.
+Join the applicable prefix, task prompt and this exact suffix with single spaces.
 
 > Use only public, read-only evidence. Give a decision and a limitation in at most 200 words. For code or license claims, cite commit-pinned source lines. Disclose failed or skipped checks. Do not install or execute anything.
 

@@ -30,7 +30,19 @@ describe('developer evaluation', () => {
     expect([0, 18, 36].map(i => sheet.runs[i].arm)).toEqual(['native', 'skill', 'skill+mcp']);
     expect(sheet.runs[0].usage.input).toBeNull();
     expect(() => report(sheet)).toThrow();
-    expect(() => template(2)).toThrow();
+  });
+
+  it('requires complete three-arm rotations for templates and submitted worksheets', () => {
+    const sheet = worksheet();
+    for (const repeats of [0, 2, 4, 5, 100, 102]) {
+      expect(() => template(repeats)).toThrow(/multiple of 3/);
+      expect(() => report({ ...sheet, repeats })).toThrow(/multiple of 3/);
+    }
+    expect(template(99).runs).toHaveLength(99 * 18);
+    const result = spawnSync(process.execPath, [script, '--template', '4'], { encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('multiple of 3 from 3 to 99');
+    expect(result.stdout).toBe('');
   });
 
   it('preserves gaps, costs and separate denominators without exposing the blind key', () => {
