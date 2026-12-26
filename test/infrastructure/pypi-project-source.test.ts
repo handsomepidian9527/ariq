@@ -20,10 +20,18 @@ describe('optional PyPI project metadata', () => {
       '', '-a', 'a.', 'x'.repeat(201), 'a\n', 'one two', 'x@y.example', 'a==2', 'a?x', 'a#b',
       '../other', 'a%2Fb', 'https://evil.example', 'localhost', '10.0.0.1',
       `ghp_${'x'.repeat(24)}`, `sk.${'x'.repeat(24)}`, `pypi-${'x'.repeat(32)}`,
+      `foopypi-${'x'.repeat(32)}`, `foopypi.${'x'.repeat(32)}`,
+      `fooghp_${'x'.repeat(24)}`, `foogithub_pat_${'x'.repeat(24)}`,
     ]) {
       expect(await source.lookup(project)).toEqual({ status: 'privacy_rejected' });
     }
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('allows short project names containing a token prefix', async () => {
+    const source = createPyPISource({ enabled: true, fetch: async () => new Response(null, { status: 404 }) });
+    expect((await source.lookup('mypypi-tool')).status).toBe('empty');
+    expect((await source.lookup('myghp_helper')).status).toBe('empty');
   });
 
   it('sends one anonymous GET to the canonical origin and returns only wrapped API metadata', async () => {
@@ -61,6 +69,18 @@ describe('optional PyPI project metadata', () => {
       expect(result).toMatchObject({ status: 'partial', metadata: expect.stringContaining('Version: 2.1') });
       expect(JSON.stringify(result)).not.toContain('Summary:');
     }
+  });
+
+  it('redacts embedded registry tokens and Bearer credentials throughout projected metadata', async () => {
+    const secret = 'x'.repeat(32);
+    const version = `1.0pypi-${secret} Bearer ${secret}.+/==`;
+    const summary = `fooghp_${secret} foogithub_pat_${secret} Authorization: bEaReR ${secret}==`;
+    const result = await lookup(Response.json({ info: { ...info, version, summary } }));
+    expect(result.status).toBe('ok');
+    if (!('metadata' in result)) throw new Error('expected wrapped metadata');
+    expect(result.metadata.match(/\[REDACTED_SECRET\]/g)).toHaveLength(5);
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(result.metadata).not.toContain('==');
   });
 
   it.each([[404, 'empty'], [429, 'rate_limited'], [403, 'failed'], [503, 'failed'], [302, 'failed'], [206, 'failed']])(

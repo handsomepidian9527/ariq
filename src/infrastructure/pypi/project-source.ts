@@ -22,7 +22,9 @@ export interface PublicProjectSource {
 
 const MAX_BYTES = 1024 * 1024;
 const PROJECT = /^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$/;
-const PYPI_TOKEN = /\bpypi-[a-z0-9_-]{24,}/gi;
+// A valid project name can contain a token immediately after an alphanumeric prefix.
+const EMBEDDED_TOKEN = /pypi-[a-z0-9_-]{24,}|gh[pousr]_[a-z0-9]{16,}|github_pat_[a-z0-9_]{20,}/gi;
+const BEARER_CREDENTIAL = /Bearer\s+[a-z0-9._~+\/-]{16,}=*/gi;
 
 function normalize(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 200 || !PROJECT.test(value)) return;
@@ -62,7 +64,9 @@ function projectMetadata(data: unknown, name: string, sourceUrl: string): Projec
   // Omit link and contact fields, raw error bodies and detector excerpts.
   const text = [`Version: ${version}`];
   if (complete) text.push(`Summary: ${summary}`);
-  const redacted = text.join('\n').replace(PYPI_TOKEN, '[REDACTED_SECRET]');
+  const redacted = text.join('\n')
+    .replace(BEARER_CREDENTIAL, '[REDACTED_SECRET]')
+    .replace(EMBEDDED_TOKEN, '[REDACTED_SECRET]');
   return {
     status: complete ? 'ok' : 'partial',
     sourceUrl,
@@ -78,7 +82,7 @@ export function createPyPISource(options: { enabled?: boolean; fetch?: typeof fe
       const name = normalize(project);
       // Normalization can hide token delimiters or turn separators into a key prefix.
       if (!name || !validateSearchQuery(project).allowed || !validateSearchQuery(name).allowed ||
-          project.match(PYPI_TOKEN) || name.match(PYPI_TOKEN)) {
+          project.match(EMBEDDED_TOKEN) || name.match(EMBEDDED_TOKEN)) {
         return { status: 'privacy_rejected' };
       }
 
