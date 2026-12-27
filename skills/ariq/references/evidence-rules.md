@@ -37,7 +37,9 @@ On `observe` or `inspect`, optionally declare up to six public `route:check` IDs
 
 For example, declare `requirements: ["labelme:vertices", "labelme:offline"]`. If a converter reads saved vertex lists, put `supports: ["labelme:vertices"]` on that inspected source with its locator. Offline drawing stays `unresolved`. Use `rulesOut` only for explicit contrary evidence. A lead, a user preference or silence settles neither check.
 
-`observe`, `inspect` and `finish` return the declared checks with receipt IDs for `reported_support`, `reported_block` or `conflicting` reports. A check with no links stays `unresolved`. To add links to an existing inspection, repeat the original `query`, URL, capability, kind and locator with `inspect`. This adds no new receipt. `picks` limits the evidence displayed at finish, leaving the checks intact.
+`observe`, `inspect` and `finish` return the declared checks with receipt IDs for `reported_support`, `reported_block` or `conflicting` reports. A check with no links stays `unresolved`. `picks` limits the evidence displayed at finish, leaving the checks intact.
+
+Use `inspect` with the original `query`, URL, capability and kind. Adding links at the same locator keeps the receipt ID. A different passage with its own locator and links gets a separate ID, so contrary reports can coexist. Two passages with the same URL and capability still count as one interview option.
 
 These links report the host's reading. The tool cannot detect omitted checks or judge the passages. If the server omits `requirements` or you are working Skill-only, keep track yourself.
 

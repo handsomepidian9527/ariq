@@ -241,7 +241,7 @@ describe('host-reported requirement evidence',()=>{
   x.run({step:'observe',query:'seed',depth:'quick',requirements:[a],sources:[e1]});
   for(const invalid of [
    {...e2,supports:['other:offline']},{...e2,level:'lead' as const,rulesOut:[b]},
-   {...e2,supports:[b],rulesOut:[b]}, {...e1,locator:'other section',supports:[a]}, {...e1,kind:'paper' as const,supports:[a]},
+   {...e2,supports:[b],rulesOut:[b]}, {...e1,kind:'paper' as const,supports:[a]},
   ]){
    expect(x.run({step:'observe',query:'next',requirements:[b],sources:[{...e3,supports:[a]},invalid]}).status).toBe('rejected');
   }
@@ -276,6 +276,46 @@ describe('host-reported requirement evidence',()=>{
   const end=x.run({step:'finish'});
   expect(end).toMatchObject({requirements:[missing(b)],searchesReported:1,pendingFollowupQuery:'portable offline'});
   expect(end.queryDeviations).toBeUndefined();
+ });
+ it('counts a lead first seen and inspected in the same batch once, at its final level',()=>{
+  const x=fixture();
+  const r=x.run({step:'observe',query:'editor',requirements:[a],sources:[
+   raw(e1.capability,1,'lead'),{...e1,supports:[a]}
+  ]});
+  expect(r).toMatchObject({added:[{id:'e1',level:'inspected'}],upgraded:[],duplicates:0,requirements:[supported]});
+  expect(x.run({step:'finish'}).evidenceSummary).toMatchObject({newReceiptsAdded:1,receiptsUpgraded:0,inspectedCount:1});
+ });
+ it('keeps contrary passages distinct without turning one capability into two interview options',()=>{
+  const x=fixture();
+  x.run({step:'observe',query:'editor',requirements:[a],sources:[{...e1,supports:[a]}]});
+  const other={...e1,capability:' CAPABILITY   Alpha ',locator:'limitations'};
+  const inspect=(s:Source)=>x.run({step:'inspect',query:'editor',sources:[s]});
+  const conflict={id:a,state:'conflicting',supports:['e1'],rulesOut:['e2']};
+  expect(inspect({...other,rulesOut:[a]})).toMatchObject({
+   added:[{id:'e2',level:'inspected'}],requirements:[conflict],remainingSearches:4
+  });
+  expect(inspect({...other,locator:' limitations ',rulesOut:[a]})).toMatchObject({
+   added:[],duplicates:1,newInformationGained:false,requirements:[conflict]
+  });
+  expect(inspect({...other,supports:[a]}).code).toBe('contradictory_receipt');
+  expect(inspect({...other,locator:'elsewhere'})).toMatchObject({added:[],requirements:[conflict]});
+  expect(x.ask().code).toBe('distinct_new_searches_required');
+  expect(x.run({step:'finish',picks:['e2','e1']})).toMatchObject({
+   evidence:[{id:'e2',locator:'limitations'},{id:'e1',locator:e1.locator}],requirements:[conflict],
+   evidenceSummary:{newReceiptsAdded:2,receiptsUpgraded:0,searchesReported:1}
+  });
+ });
+ it('bounds linked passages and rolls back the batch that would exceed the receipt limit',()=>{
+  const x=fixture();
+  x.run({step:'observe',query:'editor',requirements:[a],sources:[e1]});
+  const link=(locator:string)=>({...e1,locator,supports:[a]});
+  const inspect=(sources:Source[])=>x.run({step:'inspect',query:'editor',sources});
+  for(let i=0;i<62;i+=8){
+   expect(inspect(Array.from({length:Math.min(8,62-i)},(_,j)=>link('section '+(i+j)))).status).toBe('recorded');
+  }
+  expect(inspect([link('extra'),link('overflow')]).code).toBe('source_capacity');
+  expect(inspect([link('last')]).added).toEqual([{id:'e64',level:'inspected'}]);
+  expect(x.run({step:'finish',picks:['e64']}).evidence).toMatchObject([{id:'e64',locator:'last'}]);
  });
  it('rejects a reversal on a single receipt even within a batch',()=>{
   const x=fixture();

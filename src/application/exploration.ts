@@ -31,7 +31,7 @@ const sourceUrl=(raw:string)=>{
     return u.href;
   }catch{return null;}
 };
-const receiptKey=(s:Source)=>JSON.stringify([s.url,key(s.capability)]);
+const receiptKey=(s:Source,locator?:string)=>JSON.stringify([s.url,key(s.capability),locator]);
 export const MAX_REQUIREMENTS=6;
 
 function recordReceipts(s:Session,sources:Source[],declared:string[]){
@@ -42,18 +42,30 @@ function recordReceipts(s:Session,sources:Source[],declared:string[]){
   const receipts=new Map(s.sources);
   const added:{id:string;level:string}[]=[],upgraded:string[]=[];let duplicates=0;
   for(const {supports=[],rulesOut=[],...r} of sources){
-    const sk=receiptKey(r),old=receipts.get(sk);
+    const linked=supports.length||rulesOut.length;
+    let sk=receiptKey(r),old=receipts.get(sk);
+    if(linked){
+      if(r.level!=='inspected'||(old?.level==='inspected'&&r.kind!==old.kind))return fail('matching_inspection_required');
+      // A second linked passage needs its own locator. Keep the first ID for lead upgrades.
+      if(old?.level==='inspected'&&old.locator!.trim()!==r.locator!.trim()){
+        sk=receiptKey(r,r.locator!.trim());
+        old=receipts.get(sk);
+      }
+    }
     let receipt:Receipt;
     if(!old){
+      if(receipts.size>=64)return fail('source_capacity');
       const id='e'+(receipts.size+1);
       receipt={...r,id};added.push({id,level:r.level});
     }else if(old.level==='lead'&&r.level==='inspected'){
-      receipt={...r,id:old.id};upgraded.push(old.id);
+      receipt={...r,id:old.id};
+      const created=added.find(item=>item.id===old.id);
+      if(created)created.level=r.level;
+      else upgraded.push(old.id);
     }else{
       receipt=old;duplicates++;
     }
-    if(supports.length||rulesOut.length){
-      if(r.level!=='inspected'||r.locator!==receipt.locator||r.kind!==receipt.kind)return fail('matching_inspection_required');
+    if(linked){
       if(supports.length>MAX_REQUIREMENTS||rulesOut.length>MAX_REQUIREMENTS||
         [...supports,...rulesOut].some(id=>!requirements.has(id)))return fail('invalid_requirement_link');
       const supportIds=new Set([...(receipt.supports??[]),...supports]);
@@ -189,7 +201,6 @@ export class Explorations{
         validated.push({...r,url:u});
       }
       if(x.step==='inspect'&&validated.some(r=>!s.sources.has(receiptKey(r))))return fail('inspect_existing_receipt_only');
-      if(new Set([...s.sources.keys(),...validated.map(receiptKey)]).size>64)return fail('source_capacity');
       const batch=recordReceipts(s,validated,x.requirements??[]);
       if('code' in batch)return batch;
       const {added,upgraded,duplicates}=batch;
@@ -222,7 +233,7 @@ export class Explorations{
       const opts=x.options??[],byID=new Map([...s.sources.values()].map(r=>[r.id,r]));
       if(opts.length<2||opts.length>3||opts.some(o=>!safe(o.label,65)||!safeQ(o.query)||byID.get(o.evidence)?.level!=='inspected'))return fail('evidence_backed_options_required');
       if(new Set(opts.map(o=>queryTerms(o.query))).size!==opts.length||new Set(opts.map(o=>key(o.label))).size!==opts.length||
-        new Set(opts.map(o=>o.evidence)).size!==opts.length||opts.some(o=>s.queries.has(key(o.query))))return fail('distinct_new_searches_required');
+        new Set(opts.map(o=>receiptKey(byID.get(o.evidence)!))).size!==opts.length||opts.some(o=>s.queries.has(key(o.query))))return fail('distinct_new_searches_required');
       s.asked.add(axis);s.question={axis,options:opts.map(o=>({...o}))};s.askedAt=s.round;s.lastQuestionChanges=s.changes;commit();
       return {status:'ask',...meta(),question:x.prompt,options:opts.map((o,i)=>({choice:i+1,label:o.label,evidence:o.evidence})),freeAnswer:true,skip:true};
     }
