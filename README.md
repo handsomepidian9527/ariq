@@ -291,7 +291,7 @@ See [docs/platform-compatibility.md](./docs/platform-compatibility.md) and [docs
 
 - **Built-in retrieval is GitHub REST only:** Non-GitHub sources (docs, papers, forums, packages, desktop tools) rely on your host's web search.
 - **No semantic evaluation:** `ariq_explore` uses lexical normalization only — it cannot judge semantic equivalence, relevance, or user novelty (`semanticAssessment: "unknown_not_evaluated_by_tool"`).
-- **Host-reported receipts:** `ariq_explore` never fetches URLs itself; it records what the host claims it observed and inspected.
+- **Host-reported receipts:** `ariq_explore` never fetches URLs itself; it records what the host claims it observed and inspected. On builds with [optional requirement tracking](./skills/ariq/references/evidence-rules.md#tracking-requirements), only checks the host names are tracked. Evidence for saved vertices, for example, leaves offline drawing open.
 - **URL conservatism:** `ariq_explore` rejects URLs containing query strings, encoded delimiters, or secret-like fragments. Keep necessary query-bearing links in the host's own notes.
 - **No automatic cross-host guarantees:** Manual-only enforcement depends on the host respecting skill frontmatter and rules.
 - **GitHub Release / source-only during Public Alpha (npm deferred):** Install from the `v0.2.0-alpha.5` GitHub Release tarball or from source (`git clone` + `npm ci && npm run check`). Both `ariq` (preferred) and `ariq-mcp` (fallback) were checked as available (`E404`) on npmjs.org as of 2026-12-23, and npm publishing is intentionally deferred until after Public Alpha review.

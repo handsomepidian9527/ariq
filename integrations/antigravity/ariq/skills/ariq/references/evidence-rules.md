@@ -31,6 +31,18 @@ Every factual claim in an ARIQ report must carry:
 - Always distinguish: `empty` vs `rate_limited` vs `failed` vs `not_configured` vs `degraded_unauthenticated` vs `privacy_rejected` vs `budget_capped`.
 - Always distinguish **User-confirmed requirements**, **Research findings**, **AI recommendations**, and **Unverified assumptions**. Never promote AI-proposed performance targets, specs, or timelines into user-confirmed requirements or acceptance criteria.
 
+## Tracking requirements
+
+On `observe` or `inspect`, optionally declare up to six public `route:check` IDs per session. Each part starts with a lowercase letter and uses only `a-z`, digits, `_` or `-` (48 characters total). Use separate IDs for different candidates. Later declarations add to the set. A repeated `observe` can add checks even after an empty search. It ignores repeated results and rejects the whole call if it includes evidence links. Use `inspect` for those links.
+
+For example, declare `requirements: ["labelme:vertices", "labelme:offline"]`. If a converter reads saved vertex lists, put `supports: ["labelme:vertices"]` on that inspected source with its locator. Offline drawing stays `unresolved`. Use `rulesOut` only for explicit contrary evidence. A lead, a user preference or silence settles neither check.
+
+`observe`, `inspect` and `finish` return the declared checks with receipt IDs for `reported_support`, `reported_block` or `conflicting` reports. A check with no links stays `unresolved`. `picks` limits the evidence displayed at finish, leaving the checks intact.
+
+Use `inspect` with the original `query`, URL, capability and kind. Adding links at the same locator keeps the receipt ID. A different passage with its own locator and links gets a separate ID, so contrary reports can coexist. Two passages with the same URL and capability still count as one interview option.
+
+These links report the host's reading. The tool cannot detect omitted checks or judge the passages. If the server omits `requirements` or you are working Skill-only, keep track yourself.
+
 ## Recalled Memory & Past Preferences
 
 For hosts that carry memory, profiles, or notes across conversations. ARIQ keeps no memory of its own and cannot see the host's.

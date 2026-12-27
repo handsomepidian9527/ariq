@@ -290,7 +290,7 @@ npm run uninstall:codex -- --target /path/to/your-project
 
 - **內建搜尋僅支援 GitHub REST API：** 文件、論文、論壇、套件庫與桌面工具需搭配宿主的網頁搜尋。
 - **不做語義評分：** `ariq_explore` 僅做詞彙正規化，無法可靠判斷語義相似、相關性或對使用者是否新穎（`semanticAssessment: "unknown_not_evaluated_by_tool"`）。
-- **收據為宿主回報：** `ariq_explore` 本身不抓取網頁，僅忠實記錄宿主回報的觀察與檢查狀態。
+- **收據為宿主回報：** `ariq_explore` 本身不抓取網頁，僅忠實記錄宿主回報的觀察與檢查狀態。支援[選用需求追蹤](./skills/ariq/references/evidence-rules.md#tracking-requirements)的版本只會追蹤宿主列出的條件。例如，確認能讀出已儲存的頂點後，能否離線繪圖仍需另行查證。
 - **URL 保守拒收：** 含 query string、編碼分隔符或疑似密鑰片段的 URL 會被 `ariq_explore` 拒收；必要的含參數連結請留在宿主筆記中。
 - **跨宿主保護非硬性鎖：** 手動觸發仍依賴宿主遵守 skill frontmatter 與規則。
 - **Public Alpha 階段僅提供 GitHub Release tarball 與原始碼安裝（npm 暫緩）：** 請從 `v0.2.0-alpha.5` GitHub Release 下載 `.tgz` 或透過 `git clone`＋`npm ci && npm run check` 安裝。經 2026-12-23 查核，npmjs.org 上首選名稱 `ariq` 與備選名稱 `ariq-mcp` 皆為可用（`E404`），npm 發布暫緩至 Public Alpha 審核完成後再議。

@@ -18,6 +18,50 @@ afterEach(async () => {
 });
 
 describe('ARIQ MCP Server stdio E2E', () => {
+  it('keeps unverified editing requirements visible when an inspected converter reads vertices (#42)', async () => {
+    const client = new Client({ name: 'ariq-gap-test', version: '1' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: [serverBundle], env: { ARIQ_ANONYMOUS: '1' },
+    });
+    await client.connect(transport);
+    try {
+      const call = async (args: Record<string, unknown>) => {
+        const res = await client.callTool({ name: 'ariq_explore', arguments: { activated: true, ...args } });
+        expect(res.isError).not.toBe(true);
+        return JSON.parse((res.content as { text: string }[])[0]!.text);
+      };
+      const base = 'https://github.com/zhong110020/labelme/blob/30bf3125915138db5d3938c3b249c37dce5011dc/';
+      const query = 'Windows polygon image annotation';
+      const converter = {
+        url: base + 'examples/instance_segmentation/labelme2coco.py#L111-L117',
+        kind: 'repository', capability: 'Reads separate vertex lists from stored shapes',
+      };
+      const requirements = ['labelme:vertices', 'labelme:multi', 'labelme:offline'];
+      const first = await call({ step: 'observe', query, requirements, sources: [
+        { url: base + 'README.md#L127-L136', kind: 'docs', capability: 'Saves image annotations in JSON',
+          level: 'inspected', locator: 'README.md L127-136' },
+        { ...converter, level: 'lead' },
+      ] });
+      expect(first.requirements).toEqual(requirements.map(id => ({ id, state: 'unresolved' })));
+      const { sessionId } = first;
+      const read = await call({ step: 'inspect', sessionId, query, sources: [
+        { ...converter, level: 'inspected', locator: 'labelme2coco.py L111-117', supports: ['labelme:vertices'] },
+      ] });
+      const expected = [
+        { id: 'labelme:vertices', state: 'reported_support', supports: ['e2'] },
+        { id: 'labelme:multi', state: 'unresolved' },
+        { id: 'labelme:offline', state: 'unresolved' },
+      ];
+      expect(read).toMatchObject({ upgraded: ['e2'], remainingSearches: first.remainingSearches, requirements: expected });
+      const end = await call({ step: 'finish', sessionId, picks: ['e1'] });
+      expect(end).toMatchObject({ requirements: expected, evidence: [{ id: 'e1' }], additionalUnshown: 1,
+        searchesReported: 1, researchOutcome: 'completed_with_disclosures', forgotten: true });
+      expect(end.disclosures.join(' ')).toMatch(/requirement/i);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('exposes all 7 read-only tools by default and runs ariq_build_handoff cleanly', async () => {
     expect(existsSync(serverBundle)).toBe(true);
 
