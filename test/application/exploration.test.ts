@@ -252,6 +252,31 @@ describe('host-reported requirement evidence',()=>{
   }
   expect(x.observe('next',[e2])).toMatchObject({added:[{id:'e2'}],remainingSearches:0,requirements:[missing(a)]});
  });
+ it('retains new checks on repeated observations even when there is no receipt or search left',()=>{
+  const x=fixture('quick');
+  x.run({step:'observe',depth:'quick',query:'draw shapes',outcome:'empty'});
+  x.run({step:'observe',query:'polygon export',outcome:'unavailable'});
+  const again=x.run({step:'observe',query:' DRAW   Shapes ',outcome:'empty',requirements:[a]});
+  expect(again).toMatchObject({status:'duplicate',code:'already_reported',remainingSearches:0,requirements:[missing(a)]});
+  expect(x.observe('draw shapes',[e1]).requirements).toEqual([missing(a)]);
+  expect(x.run({step:'finish'})).toMatchObject({requirements:[missing(a)],researchOutcome:'incomplete',evidence:[],
+   evidenceSummary:{searchesReported:2,newReceiptsAdded:0,noGainSearches:2,unavailableSearches:1}});
+ });
+ it('validates duplicate declarations atomically and leaves a chosen follow-up pending',()=>{
+  const x=fixture();
+  x.initial();
+  const repeat=(requirements:string[],sources:Source[]=[e1])=>x.run({step:'observe',query:'archive record',requirements,sources});
+  expect(repeat([a],[{...e1,supports:[a]}]).code).toBe('use_inspect_for_requirement_links');
+  expect(repeat([a,'invalid']).code).toBe('invalid_requirement');
+  x.ask();
+  expect(repeat([a]).code).toBe('answer_or_skip_pending_question');
+  x.pick();
+  expect(repeat([b]).requirements).toEqual([missing(b)]);
+  expect(repeat([a,'c:run','d:run','e:run','f:run','g:run']).code).toBe('requirement_capacity');
+  const end=x.run({step:'finish'});
+  expect(end).toMatchObject({requirements:[missing(b)],searchesReported:1,pendingFollowupQuery:'portable offline'});
+  expect(end.queryDeviations).toBeUndefined();
+ });
  it('rejects a reversal on a single receipt even within a batch',()=>{
   const x=fixture();
   x.run({step:'observe',query:'seed',requirements:[a],sources:[e1]});

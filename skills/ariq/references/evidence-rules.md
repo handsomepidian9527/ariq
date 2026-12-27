@@ -33,7 +33,7 @@ Every factual claim in an ARIQ report must carry:
 
 ## Tracking requirements
 
-On `observe` or `inspect`, optionally declare up to six public `route:check` IDs per session. Each part starts with a lowercase letter and uses only `a-z`, digits, `_` or `-` (48 characters total). Use separate IDs for different candidates. Later declarations add to the set.
+On `observe` or `inspect`, optionally declare up to six public `route:check` IDs per session. Each part starts with a lowercase letter and uses only `a-z`, digits, `_` or `-` (48 characters total). Use separate IDs for different candidates. Later declarations add to the set. A repeated `observe` can add checks even after an empty search. It ignores repeated results and rejects the whole call if it includes evidence links. Use `inspect` for those links.
 
 For example, declare `requirements: ["labelme:vertices", "labelme:offline"]`. If a converter reads saved vertex lists, put `supports: ["labelme:vertices"]` on that inspected source with its locator. Offline drawing stays `unresolved`. Use `rulesOut` only for explicit contrary evidence. A lead, a user preference or silence settles neither check.
 

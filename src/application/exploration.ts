@@ -98,7 +98,8 @@ export class Explorations{
         asked:new Set(),round:0,askedAt:-1,lastQuestionChanges:-1,history:[],deviations:[],changes:0,dry:0,failures:0,
         totalAdded:0,totalUpgraded:0,totalDuplicates:0,noGainSearches:0};
     }
-    if(x.step!=='observe'&&x.step!=='inspect'&&(x.requirements!==undefined||x.sources?.some(r=>r.supports?.length||r.rulesOut?.length)))return fail('requirements_only_with_evidence');
+    const hasLinks=x.sources?.some(r=>r.supports?.length||r.rulesOut?.length);
+    if(x.step!=='observe'&&x.step!=='inspect'&&(x.requirements!==undefined||hasLinks))return fail('requirements_only_with_evidence');
     const facts=x.facts??[];
     if(facts.length>6||facts.some(f=>!BASIS.includes(f.basis)||!safe(f.key,48)||!safe(f.note,120)))return fail('invalid_fact');
     if(facts.length&&x.step!=='observe')return fail('facts_only_with_observation');
@@ -162,7 +163,17 @@ export class Explorations{
       const query=x.query;if(!safeQ(query))return fail('public_query_required');
       const k=key(query), prior=s.queries.get(k);
       if(x.step==='inspect'&&!prior?.done)return fail('observation_required');
-      if(x.step!=='inspect'&&prior?.done)return {status:'duplicate',code:'already_reported',...meta()};
+      if(x.step!=='inspect'&&prior?.done){
+        if(hasLinks)return fail('use_inspect_for_requirement_links');
+        if(x.requirements?.length){
+          if(s.question)return fail('answer_or_skip_pending_question');
+          const count=s.requirements.size;
+          const batch=recordReceipts(s,[],x.requirements);
+          if('code' in batch)return batch;
+          if(s.requirements.size>count)commit();
+        }
+        return {status:'duplicate',code:'already_reported',...meta(),...(x.step==='observe'?requirementReport(s):{})};
+      }
       if(!prior&&s.queries.size>=maxSearches[s.depth])return fail('search_budget_exhausted');
       if(s.question)return fail('answer_or_skip_pending_question');
       if(x.step==='plan'){
