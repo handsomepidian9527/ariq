@@ -31,6 +31,16 @@ Every factual claim in an ARIQ report must carry:
 - Always distinguish: `empty` vs `rate_limited` vs `failed` vs `not_configured` vs `degraded_unauthenticated` vs `privacy_rejected` vs `budget_capped`.
 - Always distinguish **User-confirmed requirements**, **Research findings**, **AI recommendations**, and **Unverified assumptions**. Never promote AI-proposed performance targets, specs, or timelines into user-confirmed requirements or acceptance criteria.
 
+## Tracking requirements
+
+On `observe` or `inspect`, optionally declare up to six public `route:check` IDs per session. Each part starts with a lowercase letter and uses only `a-z`, digits, `_` or `-` (48 characters total). Use separate IDs for different candidates. Later declarations add to the set.
+
+For example, declare `requirements: ["labelme:vertices", "labelme:offline"]`. If a converter reads saved vertex lists, put `supports: ["labelme:vertices"]` on that inspected source with its locator. Offline drawing stays `unresolved`. Use `rulesOut` only for explicit contrary evidence. A lead, a user preference or silence settles neither check.
+
+`observe`, `inspect` and `finish` return the declared checks with receipt IDs for `reported_support`, `reported_block` or `conflicting` reports. A check with no links stays `unresolved`. To add links to an existing inspection, repeat the original `query`, URL, capability, kind and locator with `inspect`. This adds no new receipt. `picks` limits the evidence displayed at finish, leaving the checks intact.
+
+These links report the host's reading. The tool cannot detect omitted checks or judge the passages. If the server omits `requirements` or you are working Skill-only, keep track yourself.
+
 ## Recalled Memory & Past Preferences
 
 For hosts that carry memory, profiles, or notes across conversations. ARIQ keeps no memory of its own and cannot see the host's.

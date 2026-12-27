@@ -6,14 +6,15 @@ import {validateSearchQuery} from '../domain/privacy.ts';
 import {detectPromptInjectionSignals,redactSecretsPreservingLines} from '../domain/untrusted.ts';
 
 export type Depth='quick'|'standard'|'deep';
-export type Source={url:string;kind:'docs'|'paper'|'workflow'|'community'|'repository'|'other';capability:string;level:'lead'|'inspected';locator?:string};
+export type Source={url:string;kind:'docs'|'paper'|'workflow'|'community'|'repository'|'other';capability:string;level:'lead'|'inspected';locator?:string;
+  supports?:string[];rulesOut?:string[]};
 export type Option={label:string;evidence:string;query:string};
 export type Fact={key:string;basis:'confirmed_now'|'past_preference'|'model_inference';note:string};
 export type Explore={activated:boolean;step:'plan'|'observe'|'inspect'|'question'|'answer'|'finish'|'stop';sessionId?:string;depth?:Depth;query?:string;
-  sources?:Source[];outcome?:'results'|'empty'|'unavailable';facts?:Fact[];dimension?:string;prompt?:string;options?:Option[];
+  sources?:Source[];outcome?:'results'|'empty'|'unavailable';facts?:Fact[];requirements?:string[];dimension?:string;prompt?:string;options?:Option[];
   choice?:number;freeAnswer?:string;newQuery?:string;skip?:boolean;format?:'compact'|'full';picks?:string[]};
 type Receipt=Source&{id:string};
-type Session={id:string;depth:Depth;last:number;queries:Map<string,{q:string;done:boolean}>;sources:Map<string,Receipt>;facts:Map<string,Fact>;
+type Session={id:string;depth:Depth;last:number;queries:Map<string,{q:string;done:boolean}>;sources:Map<string,Receipt>;facts:Map<string,Fact>;requirements:Set<string>;
   asked:Set<string>;question?:{axis:string;options:Option[]};round:number;askedAt:number;lastQuestionChanges:number;next?:string;
   history:{axis:string;resolution:'chosen'|'free'|'skipped';nextQuery?:string}[];deviations:{expected:string;observed:string}[];
   changes:number;dry:number;failures:number;totalAdded:number;totalUpgraded:number;totalDuplicates:number;noGainSearches:number;};
@@ -31,6 +32,54 @@ const sourceUrl=(raw:string)=>{
   }catch{return null;}
 };
 const receiptKey=(s:Source)=>JSON.stringify([s.url,key(s.capability)]);
+export const MAX_REQUIREMENTS=6;
+
+function recordReceipts(s:Session,sources:Source[],declared:string[]){
+  if(declared.length>MAX_REQUIREMENTS||declared.some(id=>!safe(id,48)||!/^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*$/.test(id)))return fail('invalid_requirement');
+  const requirements=new Set([...s.requirements,...declared]);
+  if(requirements.size>MAX_REQUIREMENTS)return fail('requirement_capacity');
+  // Later rows can contradict an earlier link in the same batch. Commit the batch atomically.
+  const receipts=new Map(s.sources);
+  const added:{id:string;level:string}[]=[],upgraded:string[]=[];let duplicates=0;
+  for(const {supports=[],rulesOut=[],...r} of sources){
+    const sk=receiptKey(r),old=receipts.get(sk);
+    let receipt:Receipt;
+    if(!old){
+      const id='e'+(receipts.size+1);
+      receipt={...r,id};added.push({id,level:r.level});
+    }else if(old.level==='lead'&&r.level==='inspected'){
+      receipt={...r,id:old.id};upgraded.push(old.id);
+    }else{
+      receipt=old;duplicates++;
+    }
+    if(supports.length||rulesOut.length){
+      if(r.level!=='inspected'||r.locator!==receipt.locator||r.kind!==receipt.kind)return fail('matching_inspection_required');
+      if(supports.length>MAX_REQUIREMENTS||rulesOut.length>MAX_REQUIREMENTS||
+        [...supports,...rulesOut].some(id=>!requirements.has(id)))return fail('invalid_requirement_link');
+      const supportIds=new Set([...(receipt.supports??[]),...supports]);
+      const blockedIds=new Set([...(receipt.rulesOut??[]),...rulesOut]);
+      if([...supportIds].some(id=>blockedIds.has(id)))return fail('contradictory_receipt');
+      receipt={...receipt,supports:[...supportIds],rulesOut:[...blockedIds]};
+    }
+    receipts.set(sk,receipt);
+  }
+  s.sources=receipts;
+  s.requirements=requirements;
+  return {added,upgraded,duplicates};
+}
+
+function requirementReport(s:Session){
+  if(!s.requirements.size)return {};
+  const receipts=[...s.sources.values()];
+  return {requirements:[...s.requirements].map(id=>{
+    const supports=receipts.filter(r=>r.supports?.includes(id)).map(r=>r.id);
+    const rulesOut=receipts.filter(r=>r.rulesOut?.includes(id)).map(r=>r.id);
+    const state=supports.length ? (rulesOut.length?'conflicting':'reported_support')
+      : rulesOut.length?'reported_block':'unresolved';
+    return {id,state,...(supports.length?{supports}:{}),...(rulesOut.length?{rulesOut}:{})};
+  })};
+}
+
 const KINDS=['docs','paper','workflow','community','repository','other'];
 const BASIS=['confirmed_now','past_preference','model_inference'];
 export class Explorations{
@@ -45,10 +94,11 @@ export class Explorations{
     if(s&&x.depth&&s.depth!==x.depth)return fail('depth_fixed_for_session');
     if(!s){
       if(this.items.size>=24)return fail('session_capacity');
-      s={id:randomUUID(),depth:x.depth??'standard',last:now,queries:new Map(),sources:new Map(),facts:new Map(),
+      s={id:randomUUID(),depth:x.depth??'standard',last:now,queries:new Map(),sources:new Map(),facts:new Map(),requirements:new Set(),
         asked:new Set(),round:0,askedAt:-1,lastQuestionChanges:-1,history:[],deviations:[],changes:0,dry:0,failures:0,
         totalAdded:0,totalUpgraded:0,totalDuplicates:0,noGainSearches:0};
     }
+    if(x.step!=='observe'&&x.step!=='inspect'&&(x.requirements!==undefined||x.sources?.some(r=>r.supports?.length||r.rulesOut?.length)))return fail('requirements_only_with_evidence');
     const facts=x.facts??[];
     if(facts.length>6||facts.some(f=>!BASIS.includes(f.basis)||!safe(f.key,48)||!safe(f.note,120)))return fail('invalid_fact');
     if(facts.length&&x.step!=='observe')return fail('facts_only_with_observation');
@@ -69,11 +119,16 @@ export class Explorations{
       const visible=new Set(rows.map(r=>r.id));
       const searchesReported=[...s.queries.values()].filter(q=>q.done).length;
       const disclosures:string[]=[];
+      const report=requirementReport(s);
+      const gaps=report.requirements?.some(r=>r.state!=='reported_support');
+      if(gaps)disclosures.push('Review the named requirements with missing or contrary evidence. Links are host-reported.');
       if(s.question)disclosures.push(`Pending question on "${s.question.axis}" was left unanswered.`);
       if(s.next)disclosures.push(`Selected follow-up query "${s.next}" was never executed and recorded.`);
       if(s.deviations.length)disclosures.push(`${s.deviations.length} reported search(es) did not match the selected follow-up query; semantic equivalence is unknown.`);
       if(s.noGainSearches)disclosures.push(`${s.noGainSearches} reported search(es) executed without adding new or upgraded receipts.`);
-      if(s.totalDuplicates)disclosures.push(`${s.totalDuplicates} repeated receipt(s) were ignored as duplicates; query execution is not new evidence.`);
+      if(s.totalDuplicates)disclosures.push(s.requirements.size
+        ?`${s.totalDuplicates} repeated receipt(s) added no new evidence. Requirement links are still included.`
+        :`${s.totalDuplicates} repeated receipt(s) were ignored as duplicates; query execution is not new evidence.`);
       const recalled=[...s.facts.values()].filter(f=>f.basis!=='confirmed_now').map(f=>key(f.key));
       const answered=new Set(s.history.filter(h=>h.resolution!=='skipped').map(h=>h.axis));
       const promoted=[...new Set(recalled)].filter(k=>s!.facts.has(k+'|confirmed_now')&&!answered.has(k));
@@ -83,10 +138,10 @@ export class Explorations{
       else if(!inspected.length)disclosures.push('Only uninspected leads were recorded; workflow completion is not verified research.');
       const researchOutcome=s.question||s.next||!all.length||!searchesReported?'incomplete'
         :!inspected.length?'leads_only'
-        :s.deviations.length||s.totalDuplicates||s.noGainSearches||s.failures?'completed_with_disclosures'
+        :gaps||s.deviations.length||s.totalDuplicates||s.noGainSearches||s.failures?'completed_with_disclosures'
         :'evidence_recorded';
       const output={status:'finished',workflowCompleted:true,researchOutcome,
-        evidence:rows,additionalUnshown:all.length-rows.length,
+        evidence:rows,additionalUnshown:all.length-rows.length,...report,
         selection:x.picks?'caller_picks':x.format==='full'?'all':'mixed_evidence_not_relevance',
         unshownByLevel:{inspected:inspected.filter(r=>!visible.has(r.id)).length,lead:leads.filter(r=>!visible.has(r.id)).length},
         questions:s.history.length,pendingQuestion:!!s.question,unperformedFollowup:!!s.next,
@@ -124,24 +179,20 @@ export class Explorations{
       }
       if(x.step==='inspect'&&validated.some(r=>!s.sources.has(receiptKey(r))))return fail('inspect_existing_receipt_only');
       if(new Set([...s.sources.keys(),...validated.map(receiptKey)]).size>64)return fail('source_capacity');
-      const added:{id:string;level:string}[]=[],upgraded:string[]=[];let duplicates=0;
-      for(const r of validated){
-        const sk=receiptKey(r),old=s.sources.get(sk);
-        if(!old){const id='e'+(s.sources.size+1);s.sources.set(sk,{...r,id});added.push({id,level:r.level});}
-        else if(old.level==='lead'&&r.level==='inspected'){s.sources.set(sk,{...r,id:old.id});upgraded.push(old.id);}
-        else duplicates++;
-      }
+      const batch=recordReceipts(s,validated,x.requirements??[]);
+      if('code' in batch)return batch;
+      const {added,upgraded,duplicates}=batch;
       for(const f of facts)s.facts.set(key(f.key)+'|'+f.basis,{...f});
       s.queries.set(k,{q:query,done:true});if(outcome==='unavailable')s.failures++;
       const gain=added.length+upgraded.length;s.changes+=gain;
       s.totalAdded+=added.length;s.totalUpgraded+=upgraded.length;s.totalDuplicates+=duplicates;
       if(x.step==='observe'){s.round++; if(gain){s.dry=0;}else{s.dry++;s.noGainSearches++;}}
-      const expectedQuery=s.next;
+      const expectedQuery=x.step==='observe'?s.next:undefined;
       const followed=expectedQuery?key(expectedQuery)===k:null;
       if(followed)s.next=undefined;
       else if(followed===false)s.deviations.push({expected:expectedQuery!,observed:query});
       commit();return {status:'recorded',...meta(),queryExecuted:true,newInformationGained:gain>0,
-        added,upgraded,duplicates,followedProposedQuery:followed,
+        added,upgraded,duplicates,...requirementReport(s),followedProposedQuery:followed,
         ...(followed===false?{expectedFollowupQuery:expectedQuery,
           deviationWarning:'Observed query did not match the selected follow-up query; semantic equivalence is unknown and the selected follow-up remains unperformed.'}:{}),
         ...(gain===0?{noNewEvidenceNotice:'Query was reported as executed, but yielded no new or upgraded receipts (repeated, empty, or unavailable data). Executing a query is not new evidence.'}:{}),

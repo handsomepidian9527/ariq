@@ -175,3 +175,103 @@ describe('host-assisted exploratory search',()=>{
   expect((ol.disclosures as string[]).some(d=>/Only uninspected leads/i.test(d))).toBe(true);
  });
 });
+
+describe('host-reported requirement evidence',()=>{
+ const a='editor:offline',b='viewer:offline';
+ const missing=(id:string)=>({id,state:'unresolved'});
+ const supported={id:a,state:'reported_support',supports:['e1']};
+ it('keeps checks scoped to their route across searches and distinguishes contrary reports from missing evidence',()=>{
+  const x=fixture();
+  const first=x.run({step:'observe',query:'editor',requirements:[a,b],sources:[{...e1,supports:[a]}]});
+  expect(first.requirements).toEqual([supported,missing(b)]);
+  const next=x.run({step:'observe',query:'viewer',requirements:[b],sources:[{...e2,rulesOut:[b]}]});
+  const blocked={id:b,state:'reported_block',rulesOut:['e2']};
+  expect(next.requirements).toEqual([supported,blocked]);
+  const conflict={id:a,state:'conflicting',supports:['e1'],rulesOut:['e3']};
+  expect(x.observe('limits',[{...e3,rulesOut:[a]}]).requirements).toEqual([conflict,blocked]);
+  expect(x.run({step:'finish',format:'full'})).toMatchObject({
+   researchOutcome:'completed_with_disclosures',requirements:[conflict,blocked],semanticAssessment:'unknown_not_evaluated_by_tool'
+  });
+ });
+ it('keeps checks open through unavailable and empty results, unlinked inspections and changes in user preferences',()=>{
+  const x=fixture();
+  x.run({step:'observe',query:'offline',requirements:[a],outcome:'unavailable'});
+  expect(x.run({step:'observe',query:'local',outcome:'empty'}).requirements).toEqual([missing(a)]);
+  x.initial([{key:a,note:'Works offline',basis:'confirmed_now'}]);
+  x.ask();x.pick();
+  expect(x.observe('portable offline').requirements).toEqual([missing(a)]);
+  expect(x.run({step:'finish'}).requirements).toEqual([missing(a)]);
+ });
+ it('preserves the original outcome for supported, lead-only and empty sessions',()=>{
+  const finish=(sources:Source[])=>{
+   const x=fixture();
+   x.run({step:'observe',query:'editor',requirements:[a],sources,outcome:sources.length?'results':'empty'});
+   return x.run({step:'finish'});
+  };
+  const complete=finish([{...e1,supports:[a]}]);
+  expect(complete).toMatchObject({requirements:[supported],researchOutcome:'evidence_recorded'});
+  expect(complete.disclosures).toBeUndefined();
+  expect(finish([raw('editor',1,'lead')])).toMatchObject({requirements:[missing(a)],researchOutcome:'leads_only'});
+  expect(finish([])).toMatchObject({requirements:[missing(a)],researchOutcome:'incomplete'});
+ });
+ it('can annotate the same inspection without counting a new receipt or changing the search budget',()=>{
+  const x=fixture();
+  x.initial();
+  const labels=[a];
+  const update=x.run({step:'inspect',query:'archive record',requirements:[a],sources:[{...e1,supports:labels}]});
+  expect(update).toMatchObject({requirements:[supported],duplicates:1,newInformationGained:false,remainingSearches:4});
+  labels.length=0;
+  expect(x.run({step:'inspect',query:'archive record',sources:[e1]}).requirements).toEqual([supported]);
+  expect(x.run({step:'inspect',query:'archive record',sources:[{...e1,supports:[a]}]}).requirements).toEqual([supported]);
+  expect(x.run({step:'finish'})).toMatchObject({requirements:[supported],evidenceSummary:{newReceiptsAdded:2,receiptsUpgraded:0}});
+ });
+ it('keeps a selected follow-up pending when annotating a previous inspection',()=>{
+  const x=fixture();
+  x.initial();x.ask();x.pick();
+  const update=x.run({step:'inspect',query:'archive record',requirements:[a],sources:[{...e1,supports:[a]}]});
+  expect(update.followedProposedQuery).toBeNull();
+  expect(update.deviationWarning).toBeUndefined();
+  expect(x.observe('portable offline').followedProposedQuery).toBe(true);
+  const end=x.run({step:'finish'});
+  expect(end).toMatchObject({requirements:[supported],searchesReported:2,unperformedFollowup:false});
+  expect(end.queryDeviations).toBeUndefined();
+ });
+ it('rejects unsafe, unknown, or lead-only links without consuming a search or retaining a partial update',()=>{
+  const x=fixture('quick');
+  x.run({step:'observe',query:'seed',depth:'quick',requirements:[a],sources:[e1]});
+  for(const invalid of [
+   {...e2,supports:['other:offline']},{...e2,level:'lead' as const,rulesOut:[b]},
+   {...e2,supports:[b],rulesOut:[b]}, {...e1,locator:'other section',supports:[a]}, {...e1,kind:'paper' as const,supports:[a]},
+  ]){
+   expect(x.run({step:'observe',query:'next',requirements:[b],sources:[{...e3,supports:[a]},invalid]}).status).toBe('rejected');
+  }
+  for(const name of ['offline','editor:bad path','someone@example.org','/home/person/file','editor:ghp_'+'a'.repeat(16)]){
+   const rejection=x.run({step:'observe',query:'next',requirements:[name],sources:[e2]});
+   expect(rejection.status).toBe('rejected');
+   expect(JSON.stringify(rejection)).not.toContain(name);
+  }
+  expect(x.observe('next',[e2])).toMatchObject({added:[{id:'e2'}],remainingSearches:0,requirements:[missing(a)]});
+ });
+ it('rejects a reversal on a single receipt even within a batch',()=>{
+  const x=fixture();
+  x.run({step:'observe',query:'seed',requirements:[a],sources:[e1]});
+  const yes={...e1,supports:[a]},no={...e1,rulesOut:[a]};
+  const inspect=(sources:Source[])=>x.run({step:'inspect',query:'seed',sources});
+  expect(inspect([yes,no]).status).toBe('rejected');
+  expect(inspect([e1]).requirements).toEqual([missing(a)]);
+  expect(inspect([yes]).requirements).toEqual([supported]);
+  expect(inspect([no]).status).toBe('rejected');
+  expect(x.run({step:'finish'}).requirements).toEqual([supported]);
+ });
+ it('bounds the session union and keeps the fields optional',()=>{
+  const x=fixture();
+  expect(x.initial()).not.toHaveProperty('requirements');
+  expect(x.run({step:'finish'})).not.toHaveProperty('requirements');
+  const y=fixture();
+  expect(y.run({step:'plan',query:'one',requirements:[a]}).status).toBe('rejected');
+  const six=[a,b,'c:run','d:run','e:run','f:run'];
+  y.run({step:'observe',query:'one',requirements:six,sources:[e1]});
+  expect(y.run({step:'observe',query:'two',requirements:['extra:run'],sources:[e2]}).status).toBe('rejected');
+  expect(y.run({step:'finish'}).requirements).toEqual(six.map(missing));
+ });
+});
